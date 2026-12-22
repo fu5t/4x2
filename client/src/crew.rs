@@ -1,6 +1,6 @@
 //! Keeps the physical bodies (rig.rs) of everything near the camera, moves them on all cores and hands their points
 //! to the graphics card in one texture.
-use crate::rig::{Drive, Rig, BANNER};
+use crate::rig::{Drive, Rig, Stick, BANNER};
 use crate::{people, Crowd};
 use godot::classes::image::Format;
 use godot::classes::*;
@@ -11,8 +11,8 @@ use sim::math::V2;
 
 const WIDTH: usize = 1024;
 /// Bodies nearer than this are physical, unless there are more than `MOST` of them.
-const REACH: f32 = 170.0;
-const MOST: usize = 2200;
+const REACH: f32 = 260.0;
+const MOST: usize = 3000;
 /// Within this distance a body gets its detailed model.
 const FINE: f32 = 24.0;
 
@@ -25,6 +25,7 @@ pub struct Crew {
     /// By number of the simulation's body, and of its regiment.
     bodies: Vec<Option<Box<Rig>>>,
     banners: Vec<Option<Box<Rig>>>,
+    sticks: Vec<Stick>,
     now: f64,
     reach: f32,
     count: usize,
@@ -38,7 +39,7 @@ impl Crew {
         let models = (0..=BANNER)
             .map(|k| [true, false].map(|fine| Crowd::new(land, &people::model(k, fine).build(), &m, true)))
             .collect();
-        Crew { models, mat, tex: None, rows: 0, points: vec![], bodies: vec![], banners: vec![], now: 0.0, reach: REACH, count: 0 }
+        Crew { models, mat, tex: None, rows: 0, points: vec![], bodies: vec![], banners: vec![], sticks: vec![], now: 0.0, reach: REACH, count: 0 }
     }
 
     /// Start a frame: forget who has been out of sight for some time.
@@ -68,6 +69,15 @@ impl Crew {
         r.seen = self.now;
         list[id] = Some(r);
         self.count += 1;
+    }
+
+    /// Move a body that is too far away for limbs. Returns its lean and hop.
+    pub fn stick(&mut self, id: usize, to: &Drive, dt: f32) -> Vector3 {
+        if self.sticks.len() <= id {
+            self.sticks.resize(id + 1, Stick::default());
+        }
+        self.sticks[id].advance(to, dt);
+        self.sticks[id].off
     }
 
     /// The body that just died at `pos`, if it was in view. `gone` tells whether a body number is free.
