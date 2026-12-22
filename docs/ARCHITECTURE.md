@@ -37,7 +37,16 @@ binary assets to manage.
 ## Drawing
 
 The simulation thread publishes a copy of the world per tick. The window thread blends between the last two copies and fills
-one instance buffer per model. Walking, striking and falling are done in `game/shaders/unit.gdshader`.
+one instance buffer per model.
+
+**Bodies are physical, not animated.** Within 170 m of the camera (`client/src/crew.rs`) every man, horse, cart and banner
+is a set of 12 to 29 points with mass (`client/src/rig.rs`): springy muscles pull them towards a pose, feet stand and step,
+blows are impulses, and death switches the muscles off. There are no animation clips. The points go to the graphics card in
+one texture, and `game/shaders/rig.gdshader` bends the models of `client/src/people.rs` around them. This follows the
+simulation and never feeds back into it, so it needs no determinism and no network. Farther away, `unit.gdshader` draws
+simple figures. 2,000 bodies cost about 1.3 ms per frame on one core.
+
+**Look:** big heads, bean bodies, rubber limbs, flat bright paint with crisp edges, soft light, no textures.
 
 ## Not there yet
 

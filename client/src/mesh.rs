@@ -329,6 +329,10 @@ impl Mb {
         }
         self
     }
+    #[cfg(test)]
+    pub fn triangles(&self) -> usize {
+        self.v.len() / 3
+    }
     pub fn build(&self) -> Gd<ArrayMesh> {
         let mut arrays = VarArray::new();
         arrays.resize(ArrayType::MAX.ord() as usize, &Variant::nil());

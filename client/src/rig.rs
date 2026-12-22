@@ -299,7 +299,7 @@ impl Rig {
             }
             self.react();
         }
-        let n = (dt * 50.0).ceil().clamp(1.0, 6.0);
+        let n = (dt * 50.0).ceil().clamp(1.0, 8.0);
         let h = (dt / n).min(0.034);
         let from = self.at;
         for k in 1..=n as i32 {
@@ -793,6 +793,21 @@ mod tests {
             let up = p.y - map.h(v2(p.x, p.z));
             println!("kind {kind}: head {up} m up, {} m away, asleep {}", p.distance_to(vec3(start, p.y)), r.asleep);
             assert!(r.asleep && up < 1.3 && p.distance_to(vec3(start, p.y)) < 9.0);
+        }
+    }
+
+    /// The crowd is drawn thousands of times over, so its models must stay small.
+    #[test]
+    fn models_are_small() {
+        for kind in 0..=BANNER {
+            let (fine, crowd) = (crate::people::model(kind, true).triangles(), crate::people::model(kind, false).triangles());
+            println!("kind {kind}: {fine} triangles near, {crowd} in the crowd");
+            // There are few wagons, and each is a man, a horse and a cart.
+            let most = if kind == 5 { (2300, 850) } else { (2000, 650) };
+            assert!(fine < most.0 && crowd < most.1);
+        }
+        for p in crate::mesh::PROPS {
+            println!("{p:?}: {}", crate::mesh::prop(p).triangles());
         }
     }
 

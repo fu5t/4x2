@@ -9,7 +9,7 @@ worker, wagon and arrow is a simulated body, and goods exist only in a pile, a p
 |---|---|---|
 | `sim/` | The whole game, no graphics, no network. Deterministic. | `state.rs` (all types), `lib.rs` (`step`, `apply`, `refusal`) |
 | `net/` | Lockstep server and client. Sends orders, never state. | `lib.rs` (messages) |
-| `client/` | Rust to Godot bridge: draws, reads, sends orders. No rules of play. | `lib.rs` |
+| `client/` | Rust to Godot bridge: draws, reads, sends orders. No rules of play. | `lib.rs`; `rig.rs` (body physics), `people.rs`, `mesh.rs` (models) |
 | `game/` | Godot 4.7 project: `main.gd` input, `ui/` panels, `shaders/`, `camera.gd` | |
 | `server/` | Headless tools: `run`, `hash`, `bench`, `towns`, `map` | |
 
@@ -30,7 +30,8 @@ cargo run --release -p server -- run 7 300    # watch the AI play 300 days, as t
 cargo run --release -p server -- bench 10000  # tick time in a big battle
 ./build.sh                               # library for the editor, then: godot --path game
 ./build.sh windows                       # build/windows/PhysicalRealms.exe (keep client.dll beside it)
-godot --path game -- --tool=shots --scene=look|battle|host|join   # plays by itself, screenshots in user://shots
+godot --path game -- --tool=shots --scene=look|bodies|battle|host|join   # plays by itself, screenshots in user://shots
+cargo run --release -p server -- stage 480 b.sav  # a battle about to start; look at it with --scene=clash --save=/full/path/b.sav
 godot --path game -- --tool=clicks        # presses a panel button while time runs; no click may be lost
 ```
 

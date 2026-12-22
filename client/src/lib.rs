@@ -343,7 +343,7 @@ impl GameWorld {
                     node.set_multimesh(&mm);
                     node.set_material_override(mat);
                     node.set_position(mid);
-                    let split = 330.0 * self.detail;
+                    let split = 190.0 * self.detail;
                     if far {
                         node.set_visibility_range_begin(split);
                         node.set_cast_shadows_setting(geometry_instance_3d::ShadowCastingSetting::OFF);

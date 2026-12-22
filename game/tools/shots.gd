@@ -1,6 +1,6 @@
 extends Node
 ## Plays the game without a person and takes screenshots, to check looks, orders and multiplayer.
-##   godot --path game -- --tool=shots [--scene=look|battle|bodies|host|join|speed] [--port=N]
+##   godot --path game -- --tool=shots [--scene=look|battle|bodies|clash|host|join|speed] [--port=N]
 ## Pictures go to user://shots.
 
 var main: Node
@@ -21,7 +21,10 @@ func _ready() -> void:
 		print("join: ", w.join("127.0.0.1:" + opts.port, "Second"))
 	else:
 		await _shot("menu")
-		print("host: ", w.host(7, 8, "First", int(opts.port)))
+		if opts.scene == "clash":
+			print("host: ", w.host_saved(opts.save, "First", int(opts.port)))
+		else:
+			print("host: ", w.host(7, 8, "First", int(opts.port)))
 	while not main.status.get("ready", false):
 		await _wait(1)
 	await _wait(3)
@@ -59,7 +62,7 @@ func speed() -> void:
 		print("%s: %d frames per second" % [v[0], n / 3])
 
 
-## March on the nearest foreign capital and fight there.
+## March on the nearest foreign capital, and watch the first fight anywhere.
 func battle() -> void:
 	await _take(0)
 	var home: Vector3 = main.towns[main.nations[0].capital].pos
@@ -87,7 +90,7 @@ func battle() -> void:
 				if r.nation == 0:
 					print("day %d: unit %d at %s, %d men, morale %d, supply %d, to go %d m" % [main.status.day, r.id, Vector3i(r.pos), r.men, r.morale, r.supply, r.pos.distance_to(goal)])
 		for r in main.regs:
-			if r.fighting and r.nation == 0 and main.regs.any(func(o): return o.nation == foe and o.pos.distance_to(r.pos) < 25.0):
+			if r.fighting and r.men > 20 and main.regs.any(func(o): return o.nation != r.nation and o.fighting and o.men > 20 and o.pos.distance_to(r.pos) < 18.0):
 				hot = r
 	w.show()
 	w.set_speed(1)
@@ -126,6 +129,22 @@ func bodies() -> void:
 				await _view("march%d" % kind, r.pos, 9.0)
 				break
 	await _view("work", w.province(main.nations[0].capital).sites[0].pos, 14.0)
+
+
+## A staged battle, from `cargo run --release -p server -- stage 480 battle.sav` and --save=battle.sav.
+func clash() -> void:
+	await _take(0)
+	main.hud.hide()
+	var at: Vector3 = main.towns[0].pos
+	var i := 0
+	for d in [[60, 60.0], [100, 16.0], [130, 11.0], [150, 11.0], [180, 14.0], [240, 9.0], [300, 30.0]]:
+		while main.status.tick < d[0]:
+			await _wait(1)
+		var hot: Array = main.regs.filter(func(r): return r.fighting)
+		if hot.size() > 0:
+			at = hot[i % hot.size()].pos
+		await _view("clash%d" % i, at, d[1])
+		i += 1
 
 
 func host() -> void:

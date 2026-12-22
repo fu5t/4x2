@@ -1,4 +1,5 @@
 //! Headless tools: simulation reports, benchmarks and determinism checks.
+use sim::math::{v2, V2};
 use sim::state::*;
 use sim::Sim;
 use std::time::Instant;
@@ -11,8 +12,9 @@ fn main() {
         Some("hash") => hash(num(1, 1), num(2, 100)),
         Some("towns") => towns(num(1, 1), num(2, 200)),
         Some("bench") => bench(num(1, 10000)),
+        Some("stage") => std::fs::write(a.get(2).expect("file"), armies(num(1, 480)).save()).expect("write"),
         Some("map") => map(num(1, 1)),
-        _ => println!("usage: server run|hash <seed> <days> | bench <soldiers> | map <seed>"),
+        _ => println!("usage: server run|hash <seed> <days> | bench <soldiers> | stage <soldiers> <save file> | map <seed>"),
     }
 }
 
@@ -59,16 +61,7 @@ fn hash(seed: u32, days: u32) {
 
 /// Two armies of the given total size collide on open ground.
 fn bench(men: u32) {
-    let mut s = Sim::new(1, 2);
-    s.declare_war(0, 1);
-    let c = s.provs[0].pos;
-    let mut n = 0;
-    while n < men {
-        for side in 0..2u8 {
-            let kind = UNIT_KINDS[(n / 120 % 4) as usize];
-            n += s.muster_at(side, kind, c, side as f32 * 2.0 - 1.0, (n / 120) as usize);
-        }
-    }
+    let mut s = armies(men);
     println!("bodies {}", s.bodies.iter().filter(|b| b.alive).count());
     for round in 0..6 {
         let (t, mut worst) = (Instant::now(), 0.0f64);
@@ -79,6 +72,25 @@ fn bench(men: u32) {
         }
         println!("ticks {:4}: mean {:.2} ms worst {:.2} ms, men {} vs {}", (round + 1) * 100, t.elapsed().as_secs_f64() * 10.0, worst, s.soldiers(0), s.soldiers(1));
     }
+}
+
+/// `stage` saves this moment, for looking at a battle in the game (see game/tools/shots.gd, scene clash).
+fn armies(men: u32) -> Sim {
+    let mut s = Sim::new(1, 2);
+    s.declare_war(0, 1);
+    // Fight on the driest, flattest ground there is.
+    let map = s.map();
+    let spots = |c: V2| (-5..=5).flat_map(move |x| (-7..=7).map(move |y| c + v2(x as f32, y as f32) * 16.0));
+    let room = |c: V2| spots(c).filter(|p| map.walkable(*p) && map.h(*p) > 2.0).count();
+    let c = s.provs.iter().map(|p| p.pos).max_by_key(|p| room(*p)).expect("a province");
+    let mut n = 0;
+    while n < men {
+        for side in 0..2u8 {
+            let kind = UNIT_KINDS[(n / 120 % 4) as usize];
+            n += s.muster_at(side, kind, c, side as f32 * 2.0 - 1.0, (n / 120) as usize);
+        }
+    }
+    s
 }
 
 /// Text map, one character per 32 m.

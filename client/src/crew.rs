@@ -14,7 +14,7 @@ const WIDTH: usize = 1024;
 const REACH: f32 = 170.0;
 const MOST: usize = 2200;
 /// Within this distance a body gets its detailed model.
-const FINE: f32 = 32.0;
+const FINE: f32 = 24.0;
 
 pub struct Crew {
     models: Vec<[Crowd; 2]>,

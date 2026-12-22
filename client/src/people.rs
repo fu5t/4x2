@@ -45,7 +45,7 @@ pub fn model(kind: u8, fine: bool) -> Mb {
         3 => {
             horse(&mut m, rgb(0.62, 0.39, 0.24), k, fine);
             m.part(HORSE, 0.0, 0.0);
-            m.ball([0.0, 0.16, 0.55], [0.38, 0.27, 0.52], k, 5, TINT);
+            m.ball([0.0, 0.16, 0.55], [0.38, 0.27, 0.52], k, rings(k), TINT);
             man(&mut m, kind, k, fine);
         }
         5 => {
@@ -58,14 +58,23 @@ pub fn model(kind: u8, fine: bool) -> Mb {
     m
 }
 
+/// Rings of a ball with `k` sides.
+fn rings(k: usize) -> usize {
+    if k > 5 {
+        5
+    } else {
+        3
+    }
+}
+
 fn man(m: &mut Mb, kind: u8, k: usize, fine: bool) {
     let soldier = kind < 4;
     let coat = if soldier { TINT } else { rgb(0.90, 0.80, 0.62) };
     let sleeve = if soldier { SLEEVE } else { rgb(0.97, 0.92, 0.80) };
     m.part(TORSO, 0.0, 0.0);
-    m.ball([0.0, 0.06, 0.0], [0.25, 0.25, 0.21], k, 5, coat);
+    m.ball([0.0, 0.06, 0.0], [0.25, 0.25, 0.21], k, rings(k), coat);
     m.tube([0.0, 0.06, 0.0], 0.25, 0.27, 0.36, 0.84, k, coat);
-    m.ball([0.0, 0.42, 0.0], [0.27, 0.20, 0.227], k, 5, coat);
+    m.ball([0.0, 0.42, 0.0], [0.27, 0.20, 0.227], k, rings(k), coat);
     if fine {
         m.tube([0.0, 0.05, 0.0], 0.268, 0.268, 0.09, 0.86, k, BOOT);
         m.cube([0.0, 0.095, 0.235], [0.11, 0.10, 0.04], GOLD);
@@ -87,9 +96,14 @@ fn man(m: &mut Mb, kind: u8, k: usize, fine: bool) {
             m.cube([0.0, 0.03, 0.07], [0.2, 0.16, 0.34], BOOT);
         }
     }
-    let r = if fine { 4 } else { 3 };
-    m.part(HAND_R, 0.0, 0.0).ball([0.0, 0.0, 0.0], [0.105, 0.105, 0.105], k.min(6), r, SKIN);
-    m.part(HAND_L, 0.0, 0.0).ball([0.0, 0.0, 0.0], [0.105, 0.105, 0.105], k.min(6), r, SKIN);
+    for p in [HAND_R, HAND_L] {
+        m.part(p, 0.0, 0.0);
+        if fine {
+            m.ball([0.0, 0.0, 0.0], [0.105, 0.105, 0.105], 6, 4, SKIN);
+        } else {
+            m.cube([0.0, 0.0, 0.0], [0.17, 0.17, 0.17], SKIN);
+        }
+    }
 
     m.part(HEAD, 0.0, 0.0);
     m.ball([0.0, 0.02, 0.0], [0.245, 0.27, 0.24], k, if fine { 7 } else { 4 }, SKIN);
@@ -102,11 +116,11 @@ fn man(m: &mut Mb, kind: u8, k: usize, fine: bool) {
     match kind {
         0 => {
             // Kettle hat.
-            m.dome([0.0, 0.10, 0.0], [0.265, 0.24, 0.265], k, 3, STEEL);
+            m.dome([0.0, 0.10, 0.0], [0.265, 0.24, 0.265], k, rings(k) - 1, STEEL);
             m.cone([0.0, 0.08, 0.0], 0.40, 0.27, 0.06, k, STEEL);
         }
         1 | 3 => {
-            m.dome([0.0, 0.06, -0.01], [0.275, 0.29, 0.275], k, 3, STEEL);
+            m.dome([0.0, 0.06, -0.01], [0.275, 0.29, 0.275], k, rings(k) - 1, STEEL);
             if fine {
                 m.cube([0.0, 0.02, 0.265], [0.055, 0.22, 0.04], STEEL);
             }
@@ -115,7 +129,7 @@ fn man(m: &mut Mb, kind: u8, k: usize, fine: bool) {
             m.ball([0.0, 0.34, -0.06], [0.05, tall, 0.22], 5, 4, TINT);
         }
         2 => {
-            m.dome([0.0, 0.05, -0.02], [0.275, 0.27, 0.28], k, 3, SLEEVE);
+            m.dome([0.0, 0.05, -0.02], [0.275, 0.27, 0.28], k, rings(k) - 1, SLEEVE);
             m.cone([0.0, 0.24, -0.10], 0.17, 0.0, 0.30, 5, SLEEVE);
             if fine {
                 m.cube([0.17, 0.30, 0.0], [0.03, 0.30, 0.09], rgb(0.95, 0.35, 0.28));
@@ -123,7 +137,7 @@ fn man(m: &mut Mb, kind: u8, k: usize, fine: bool) {
         }
         _ => {
             m.cone([0.0, 0.13, 0.0], 0.46, 0.25, 0.07, k, THATCH);
-            m.dome([0.0, 0.16, 0.0], [0.25, 0.20, 0.25], k, 3, THATCH);
+            m.dome([0.0, 0.16, 0.0], [0.25, 0.20, 0.25], k, rings(k) - 1, THATCH);
             if fine {
                 m.tube([0.0, 0.17, 0.0], 0.262, 0.255, 0.06, 1.0, k, rgb(0.86, 0.36, 0.28));
             }
@@ -177,7 +191,7 @@ fn man(m: &mut Mb, kind: u8, k: usize, fine: bool) {
     }
     if kind == 4 {
         m.part(SACK, 0.0, 0.0);
-        m.ball([0.0, 0.42, -0.44], [0.34, 0.36, 0.29], k, 5, TINT);
+        m.ball([0.0, 0.42, -0.44], [0.34, 0.36, 0.29], k, rings(k), TINT);
         m.ball([0.0, 0.80, -0.40], [0.12, 0.10, 0.11], 5, 3, TINT);
     }
 }
@@ -186,14 +200,14 @@ fn horse(m: &mut Mb, coat: C, k: usize, fine: bool) {
     let dark = rgb(coat[0] * 0.42, coat[1] * 0.38, coat[2] * 0.40);
     let nose = rgb(1.0, 0.86, 0.74);
     m.part(HORSE, 0.0, 0.0);
-    m.ball([0.0, 0.0, 0.02], [0.34, 0.35, 0.40], k, 5, coat);
-    m.ball([0.0, 0.0, 0.58], [0.31, 0.32, 0.62], k, 5, coat);
-    m.ball([0.0, 0.03, 1.10], [0.34, 0.36, 0.36], k, 5, coat);
+    m.ball([0.0, 0.0, 0.02], [0.34, 0.35, 0.40], k, rings(k), coat);
+    m.ball([0.0, 0.0, 0.58], [0.31, 0.32, 0.62], k, rings(k), coat);
+    m.ball([0.0, 0.03, 1.10], [0.34, 0.36, 0.36], k, rings(k), coat);
     m.bar([0.0, 0.18, -0.30], [0.0, -0.45, -0.52], 0.09, dark);
     m.part(NECK, 0.0, 0.0).noodle(0.22, 0.14, k.min(6), if fine { 4 } else { 1 }, coat);
     m.part(HORSE_HEAD, 0.0, 0.0);
-    m.ball([0.0, 0.02, 0.02], [0.18, 0.20, 0.24], k, 5, coat);
-    m.ball([0.0, -0.05, 0.30], [0.135, 0.13, 0.20], k, 4, nose);
+    m.ball([0.0, 0.02, 0.02], [0.18, 0.20, 0.24], k, rings(k), coat);
+    m.ball([0.0, -0.05, 0.30], [0.135, 0.13, 0.20], k, rings(k), nose);
     m.cube([0.0, 0.16, -0.16], [0.10, 0.34, 0.30], dark);
     if fine {
         for x in [-0.10, 0.10] {
@@ -224,7 +238,7 @@ fn cart(m: &mut Mb, k: usize, fine: bool) {
         }
     }
     m.part(LOAD, 0.0, 0.0);
-    m.ball([0.0, 0.34, 0.45], [0.58, 0.44, 0.60], k, 5, TINT);
-    m.ball([0.05, 0.36, 1.10], [0.54, 0.42, 0.50], k, 5, TINT);
-    m.ball([-0.05, 0.78, 0.75], [0.42, 0.34, 0.50], k, 5, TINT);
+    m.ball([0.0, 0.34, 0.45], [0.58, 0.44, 0.60], k, rings(k), TINT);
+    m.ball([0.05, 0.36, 1.10], [0.54, 0.42, 0.50], k, rings(k), TINT);
+    m.ball([-0.05, 0.78, 0.75], [0.42, 0.34, 0.50], k, rings(k), TINT);
 }
