@@ -38,10 +38,10 @@ shader_parameter/noise = SubResource("noise")
 size = Vector2(9000, 9000)
 
 [sub_resource type="ProceduralSkyMaterial" id="skymat"]
-sky_top_color = Color(0.27, 0.47, 0.74, 1)
-sky_horizon_color = Color(0.72, 0.8, 0.86, 1)
-ground_horizon_color = Color(0.72, 0.8, 0.86, 1)
-ground_bottom_color = Color(0.3, 0.38, 0.4, 1)
+sky_top_color = Color(0.30, 0.62, 0.95, 1)
+sky_horizon_color = Color(0.80, 0.93, 1.0, 1)
+ground_horizon_color = Color(0.80, 0.93, 1.0, 1)
+ground_bottom_color = Color(0.55, 0.75, 0.85, 1)
 
 [sub_resource type="Sky" id="sky"]
 sky_material = SubResource("skymat")
@@ -51,13 +51,11 @@ radiance_size = 1
 background_mode = 2
 sky = SubResource("sky")
 ambient_light_source = 2
-ambient_light_color = Color(0.62, 0.72, 0.86, 1)
-ambient_light_energy = 0.55
-tonemap_mode = 2
-tonemap_white = 4.0
+ambient_light_color = Color(0.74, 0.80, 1.0, 1)
+ambient_light_energy = 0.70
 fog_enabled = true
 fog_mode = 1
-fog_light_color = Color(0.68, 0.77, 0.84, 1)
+fog_light_color = Color(0.74, 0.89, 0.99, 1)
 fog_density = 0.55
 fog_depth_begin = 500.0
 fog_depth_end = 3500.0
@@ -79,12 +77,13 @@ material_override = SubResource("water")
 
 [node name="Sun" type="DirectionalLight3D" parent="World"]
 transform = Transform3D(0.766, 0.38, -0.518, 0, 0.806, 0.592, 0.643, -0.453, 0.617, 0, 200, 0)
-light_color = Color(1, 0.94, 0.83, 1)
-light_energy = 1.25
+light_color = Color(1, 0.95, 0.84, 1)
+light_energy = 0.95
+light_angular_distance = 0.0
 shadow_enabled = true
 shadow_bias = 0.06
 directional_shadow_mode = 1
-directional_shadow_max_distance = 260.0
+directional_shadow_max_distance = 220.0
 
 [node name="Env" type="WorldEnvironment" parent="World"]
 environment = SubResource("env")

@@ -15,10 +15,12 @@ void fragment() {
 	bool inside = ready && p.x > 0.0 && p.y > 0.0 && p.x < 2048.0 && p.y < 2048.0;
 	float bed = inside ? texture(mask, p / 2048.0).a * 64.0 - 20.0 : -20.0;
 	float shallow = smoothstep(-13.0, 0.0, bed);
-	vec3 col = mix(vec3(0.035, 0.12, 0.21), vec3(0.10, 0.34, 0.38), shallow * shallow);
+	// Three flat steps from deep to shallow.
+	float step3 = floor(shallow * shallow * 3.0 + a * 0.5) / 3.0;
+	vec3 col = mix(vec3(0.035, 0.25, 0.52), vec3(0.12, 0.66, 0.74), clamp(step3, 0.0, 1.0));
 	float foam = smoothstep(-1.7, -0.2, bed + sin(TIME * 0.9 + a * 9.0) * 0.5) * step(0.45, a);
-	col = mix(col, vec3(0.75, 0.82, 0.84), foam * 0.6);
-	ALBEDO = col * (0.85 + (a + b - 1.0) * 0.5);
+	col = mix(col, vec3(0.95, 0.98, 1.0), step(0.5, foam) * 0.85);
+	ALBEDO = col * (1.0 + step(0.60, (a + b) * 0.5) * 0.14);
 	float k = 1.0 / (1.0 + length(fwidth(p)) * 1.5);
 	NORMAL = normalize((VIEW_MATRIX * vec4((a - 0.5) * 0.35 * k, 1.0, (b - 0.5) * 0.35 * k, 0.0)).xyz);
 	ROUGHNESS = 0.25;

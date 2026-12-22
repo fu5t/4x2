@@ -1,6 +1,6 @@
 shader_type spatial;
 // Ground close up, political map from far away.
-render_mode diffuse_lambert, specular_disabled;
+render_mode diffuse_lambert_wrap, specular_disabled;
 
 uniform sampler2D ids : filter_nearest, repeat_disable;
 uniform sampler2D mask : filter_linear, repeat_disable;
@@ -24,6 +24,12 @@ vec3 lin(vec3 c) {
 	return pow(c, vec3(2.2));
 }
 
+// Step at `at`, softened over the change of `v` across one pixel.
+float band(float v, float at_v, float soft) {
+	float w = max(fwidth(v), soft) * 0.8 + 1e-5;
+	return smoothstep(at_v - w, at_v + w, v);
+}
+
 void vertex() {
 	at = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	up = NORMAL;
@@ -36,26 +42,31 @@ void fragment() {
 	float mid = texture(noise, p / 47.0).r;
 	float fine = texture(noise, p / 7.0).r;
 
-	vec3 grass = mix(vec3(0.33, 0.42, 0.17), vec3(0.50, 0.53, 0.25), smoothstep(0.3, 0.7, big));
-	grass *= 0.78 + 0.30 * mid + 0.18 * fine;
-	vec3 col = mix(grass, vec3(0.24, 0.30, 0.13) * (0.7 + 0.5 * mid), smoothstep(0.1, 0.7, m.g));
+	float px = length(fwidth(p));
+	// Flat paint with crisp edges: `band` cuts the soft noise into patches, one pixel wide at the border.
+	vec3 grass = mix(vec3(0.47, 0.74, 0.31), vec3(0.58, 0.80, 0.35), band(big, 0.5, px / 310.0));
+	grass = mix(grass, grass * vec3(0.92, 0.95, 0.92), band(mid, 0.56, px / 47.0));
+	grass = mix(grass, vec3(0.70, 0.84, 0.40), band(big * 0.6 + mid * 0.4, 0.62, px / 80.0) * 0.6);
+	vec3 col = mix(grass, vec3(0.36, 0.62, 0.30), band(m.g + (mid - 0.5) * 0.4, 0.3, px / 40.0));
 	float slope = 1.0 - normalize(up).y;
-	vec3 rock = mix(vec3(0.40, 0.38, 0.35), vec3(0.54, 0.51, 0.46), fine) * (0.7 + 0.5 * mid);
-	col = mix(col, rock, smoothstep(0.10, 0.24, slope + (mid - 0.5) * 0.10));
-	col = mix(col, rock * 1.1, smoothstep(30.0, 46.0, at.y + mid * 12.0));
-	col = mix(col, vec3(0.93, 0.95, 0.98), smoothstep(46.0, 56.0, at.y + (mid - 0.5) * 22.0) * smoothstep(0.55, 0.25, slope));
-	col = mix(vec3(0.76, 0.69, 0.50) * (0.85 + 0.2 * fine), col, smoothstep(0.7, 2.4, at.y + (mid - 0.5) * 1.5));
+	// Rock faces: each triangle of the ground takes one shade from the way it looks.
+	vec3 facet = normalize(cross(dFdy(at), dFdx(at)));
+	float tone = floor(fract(dot(facet, vec3(3.1, 1.7, 2.3))) * 4.0) / 4.0;
+	vec3 rock = mix(vec3(0.62, 0.60, 0.68), vec3(0.74, 0.72, 0.76), tone);
+	col = mix(col, rock, band(slope + (mid - 0.5) * 0.10, 0.16, px / 60.0));
+	col = mix(col, rock * 1.05, band(at.y + mid * 12.0, 38.0, px));
+	col = mix(col, vec3(0.97, 0.98, 1.0), band(at.y + (mid - 0.5) * 22.0, 50.0, px) * smoothstep(0.55, 0.45, slope));
+	col = mix(vec3(0.98, 0.87, 0.60), col, band(at.y + (mid - 0.5) * 1.5, 1.6, px * 0.2));
 
 	// Fields: strips of crops with furrows.
-	float field = smoothstep(0.45, 0.6, m.b);
+	float field = band(m.b, 0.5, px / 16.0);
 	float strip = fract(sin(floor(p.x / 9.0) * 12.9 + floor(p.y / 14.0) * 78.2) * 43758.5);
-	vec3 crop = strip < 0.4 ? vec3(0.76, 0.64, 0.28) : (strip < 0.75 ? vec3(0.52, 0.56, 0.22) : vec3(0.44, 0.33, 0.20));
-	float furrow = 0.82 + 0.18 * sin(p.x * 5.0);
-	float px = length(fwidth(p));
-	col = mix(col, crop * mix(furrow, 0.9, clamp(px * 1.5, 0.0, 1.0)) * (0.85 + 0.3 * mid), field);
+	vec3 crop = strip < 0.4 ? vec3(0.98, 0.80, 0.36) : (strip < 0.75 ? vec3(0.66, 0.80, 0.34) : vec3(0.74, 0.52, 0.36));
+	float furrow = mix(0.90, 1.0, band(sin(p.x * 5.0), 0.0, px * 5.0));
+	col = mix(col, crop * mix(furrow, 0.95, clamp(px * 1.5, 0.0, 1.0)), field);
 
-	float road = smoothstep(0.42, 0.62, m.r + (mid - 0.5) * 0.25);
-	col = mix(col, vec3(0.55, 0.45, 0.32) * (0.8 + 0.3 * fine), road * 0.9);
+	float road = band(m.r + (mid - 0.5) * 0.25, 0.5, px / 16.0);
+	col = mix(col, vec3(0.87, 0.71, 0.49) * mix(1.0, 0.95, band(fine, 0.55, px / 7.0)), road);
 	col = lin(col);
 
 	int id = id_at(p);
@@ -65,16 +76,19 @@ void fragment() {
 		vec3 flag = own.rgb;
 		if (hold.a != own.a && fract((p.x + p.y) / mix(8.0, 26.0, far)) < 0.5) flag = hold.rgb;
 		float rim = 0.0, line = 0.0, inner = 0.0;
+		// How much of a small ring lies in other provinces tells how close the border is, which gives a smooth line.
 		for (int k = 0; k < 8; k++) {
-			float a = float(k) * 0.7854;
+			float a = float(k) * 0.7854 + 0.3;
 			vec2 d = vec2(cos(a), sin(a));
 			int o = id_at(p + d * width);
 			if (o != id) {
-				line = 1.0;
-				if (owner(o, 0).a != own.a) inner = 1.0;
+				line += 0.125;
+				if (owner(o, 0).a != own.a) inner += 0.125;
 			}
 			if (owner(id_at(p + d * width * 5.0), 0).a != own.a) rim += 0.125;
 		}
+		line = smoothstep(0.0, 0.4, line);
+		inner = smoothstep(0.0, 0.4, inner);
 		vec3 flat_col = lin(flag);
 		float shade = 0.75 + 0.35 * dot(col, vec3(0.6));
 		col = mix(col, flat_col * shade, far * 0.62);
@@ -84,5 +98,5 @@ void fragment() {
 		if (id == chosen) col = mix(col, vec3(1.0, 0.95, 0.7), 0.10 + 0.12 * far + line * 0.6);
 	}
 	ALBEDO = col;
-	ROUGHNESS = 1.0;
+	ROUGHNESS = 0.9;
 }

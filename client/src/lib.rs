@@ -1,15 +1,20 @@
 //! Bridge between the simulation and Godot: draws the world and passes on orders.
 //! Rules of play never live here. The interface scripts are in game/ui.
+mod crew;
 mod land;
 mod mesh;
+mod people;
+mod rig;
 
 use godot::classes::multi_mesh::TransformFormat;
 use godot::classes::*;
 use godot::prelude::*;
+use crew::Crew;
 use mesh::{Prop, PROPS};
 use net::client::{Client, Shared};
 use net::server::Server;
 use net::{Start, ToServer};
+use rig::{Drive, Rig};
 use sim::map::{Map, NONE, SIZE};
 use sim::math::{hashf, v2, V2};
 use sim::state::*;
@@ -21,10 +26,11 @@ struct Ext;
 #[gdextension]
 unsafe impl ExtensionLibrary for Ext {}
 
-const NEAR: f32 = 110.0;
+/// Banners nearer than this are real cloth.
+const CLOTH: f32 = 300.0;
 const FAR: f32 = 1100.0;
 const GOOD_COLORS: [[f32; 3]; GOODS] =
-    [[0.86, 0.70, 0.28], [0.50, 0.33, 0.18], [0.45, 0.42, 0.46], [0.66, 0.72, 0.80], [1.0, 0.80, 0.20]];
+    [[1.0, 0.80, 0.30], [0.72, 0.46, 0.26], [0.60, 0.55, 0.66], [0.74, 0.83, 0.94], [1.0, 0.88, 0.30]];
 
 /// One mesh drawn many times from a buffer that is refilled every frame.
 struct Crowd {
@@ -78,13 +84,19 @@ struct Corpse {
     kind: Kind,
     nation: u8,
     at: f64,
+    rig: Option<Box<Rig>>,
 }
 
 struct View {
-    units: Vec<[Crowd; 2]>,
+    crew: Crew,
+    /// Simple models for whoever is too far away for a physical body.
+    units: Vec<Crowd>,
     props: Vec<Crowd>,
     /// Banners and arrows, which move every frame.
     live: [Crowd; 2],
+    /// Grass, flowers and stones around the camera.
+    turf: [Crowd; 3],
+    turf_at: Option<(i32, i32)>,
     land: Gd<Node3D>,
 }
 
@@ -167,7 +179,9 @@ impl INode3D for GameWorld {
             self.old = self.view.replace(world);
         }
         self.take_events(events);
-        self.draw();
+        // The bodies keep the game's time: they freeze in a pause and hurry at high speed.
+        let speed = shared.lock().unwrap().speed as f32;
+        self.draw((dt as f32 * speed).min(0.25));
     }
 
     fn exit_tree(&mut self) {
@@ -209,6 +223,15 @@ impl GameWorld {
         s.nations.get(n as usize).map_or([0.5, 0.5, 0.5, 1.0], |n| [n.color[0], n.color[1], n.color[2], 1.0])
     }
 
+    /// Workers and wagons show the colour of their load.
+    fn body_color(s: &Sim, b: &Body) -> [f32; 4] {
+        if b.carry > 0 && b.kind as u8 >= Kind::Worker as u8 {
+            let g = GOOD_COLORS[(b.carry as usize - 1).min(GOODS - 1)];
+            return [g[0], g[1], g[2], 1.0];
+        }
+        Self::color(s, b.nation)
+    }
+
     fn take_events(&mut self, events: Vec<Event>) {
         for e in events {
             match e {
@@ -216,7 +239,15 @@ impl GameWorld {
                     if self.corpses.len() >= 5000 {
                         self.corpses.drain(..500);
                     }
-                    self.corpses.push(Corpse { pos, vel, face, kind, nation, at: self.clock });
+                    let gone = |i: usize| {
+                        self.view.as_ref().and_then(|v| v.bodies.get(i)).is_none_or(|b| !b.alive || b.pos.dist(pos) > 4.0)
+                    };
+                    let rig = self.parts.as_mut().and_then(|p| p.crew.fallen(pos, kind as u8, nation, gone));
+                    let rig = rig.map(|mut r| {
+                        r.drop_dead(vel);
+                        r
+                    });
+                    self.corpses.push(Corpse { pos, vel, face, kind, nation, at: self.clock, rig });
                 }
                 Event::Clash { pos } => {
                     if self.clashes.len() < 64 {
@@ -253,20 +284,15 @@ impl GameWorld {
         let umat = self.unit_material.clone().expect("unit material is set in the scene");
         let meshes: Vec<Gd<ArrayMesh>> = PROPS.iter().map(|p| mesh::prop(*p).build()).collect();
         self.plant(&m, &mut land, &meshes, &pmat);
-        let units = (0..6)
-            .map(|k| {
-                [
-                    Crowd::new(&mut land, &mesh::unit(k).build(), &umat, true),
-                    Crowd::new(&mut land, &mesh::unit_far(k).build(), &umat, false),
-                ]
-            })
-            .collect();
+        let units = (0..6).map(|k| Crowd::new(&mut land, &mesh::unit_far(k).build(), &umat, false)).collect();
+        let crew = Crew::new(&mut land);
         let props = meshes.iter().map(|k| Crowd::new(&mut land, k, &pmat, true)).collect();
         let live = [
             Crowd::new(&mut land, &meshes[Prop::Banner as usize], &pmat, false),
             Crowd::new(&mut land, &meshes[Prop::Arrow as usize], &pmat, false),
         ];
-        self.parts = Some(View { units, props, live, land });
+        let turf = [Prop::Tuft, Prop::Flower, Prop::Rock].map(|k| Crowd::new(&mut land, &meshes[k as usize], &pmat, false));
+        self.parts = Some(View { turf, turf_at: None, crew, units, props, live, land });
         self.pal_rows.clear();
     }
 
@@ -308,9 +334,9 @@ impl GameWorld {
                     let mut buf = Vec::with_capacity(trees.len() * 16);
                     for (p, y, s) in trees {
                         let q = v3(*p, *y - 0.1) - mid;
-                        let shade = 0.6 + hashf(p.x as u32, p.y as u32, 5) * 0.8;
+                        let shade = 0.72 + hashf(p.x as u32, p.y as u32, 5) * 0.5;
                         buf.extend([*s, 0.0, 0.0, q.x, 0.0, *s, 0.0, q.y, 0.0, 0.0, *s, q.z]);
-                        buf.extend([0.36 * shade, 0.44 * shade, 0.16 * shade, 2.0]);
+                        buf.extend([0.62 * shade, 0.74 * shade, 0.22 * shade, 2.0]);
                     }
                     mm.set_buffer(&PackedFloat32Array::from(buf));
                     let mut node = MultiMeshInstance3D::new_alloc();
@@ -330,7 +356,52 @@ impl GameWorld {
         }
     }
 
-    fn draw(&mut self) {
+    /// Ground cover follows the camera. Every plant has its fixed place, so nothing jumps when it is planted anew.
+    fn grow_turf(parts: &mut View, m: &Map, eye: Vector3) {
+        const STEP: f32 = 1.1;
+        const R: i32 = 48;
+        let low = eye.y - m.h(v2(eye.x, eye.z)) < 45.0;
+        let at = low.then(|| ((eye.x / STEP / 4.0) as i32 * 4, (eye.z / STEP / 4.0) as i32 * 4));
+        if at == parts.turf_at {
+            return;
+        }
+        parts.turf_at = at;
+        if let Some((cx, cy)) = at {
+            for y in cy - R..=cy + R {
+                for x in cx - R..=cx + R {
+                    let h = |k| hashf(x as u32, y as u32, k);
+                    let p = v2(x as f32 + h(41), y as f32 + h(42)) * STEP;
+                    if (x - cx).pow(2) + (y - cy).pow(2) > R * R || p.x < 0.0 || p.y < 0.0 || p.x >= SIZE || p.y >= SIZE {
+                        continue;
+                    }
+                    let c = sim::map::cell_of(p);
+                    // Meadows grow in patches.
+                    let lush = sim::math::noise(77, p.x / 14.0, p.y / 14.0);
+                    if m.road[c] || m.h(p) < 2.6 || h(43) > lush * 1.1 - 0.15 {
+                        continue;
+                    }
+                    if m.towns.iter().any(|t| t.dist(p) < 34.0) || m.sites.iter().any(|t| t.pos.dist(p) < 30.0) {
+                        continue;
+                    }
+                    let steep = m.grad(p).len2() > 0.12;
+                    let k = if steep || h(44) < 0.02 { 2 } else { (h(44) < 0.13) as usize };
+                    if steep && h(45) > 0.10 {
+                        continue;
+                    }
+                    let c = match k {
+                        0 => [0.50 + h(46) * 0.10, 0.80, 0.34, 3.0],
+                        1 => [[1.0, 0.97, 0.92, 1.0], [1.0, 0.62, 0.70, 1.0], [0.66, 0.62, 1.0, 1.0]][(h(47) * 2.99) as usize],
+                        _ => [0.7, 0.7, 0.72, 1.0],
+                    };
+                    let f = v2(h(48) - 0.5, h(49) - 0.5).norm_or(v2(0.0, 1.0));
+                    parts.turf[k].put(v3(p, m.h(p) - 0.02), f, Vector3::ONE * (0.8 + h(50) * 0.7), c);
+                }
+            }
+        }
+        parts.turf.iter_mut().for_each(|c| c.flush());
+    }
+
+    fn draw(&mut self, dt: f32) {
         let (Some(s), Some(cam)) = (self.view.clone(), self.base().get_viewport().and_then(|v| v.get_camera_3d()))
         else {
             return;
@@ -346,14 +417,17 @@ impl GameWorld {
             let d = p.distance_to(eye);
             d < if big { 2600.0 } else { 700.0 } && planes.iter().all(|q| q.distance_to(p) < 9.0 + d * 0.02)
         });
-        let near = NEAR * self.detail;
         let clock = self.clock;
+        let detail = self.detail;
         let Some(parts) = &mut self.parts else { return };
+        parts.crew.begin(clock);
+        let near = parts.crew.reach(detail);
+        Self::grow_turf(parts, &m, eye);
 
         for (i, b) in s.bodies.iter().enumerate().filter(|(_, b)| b.alive) {
-            let (p0, f0) = match old.as_ref().and_then(|o| o.bodies.get(i)) {
-                Some(o) if o.alive && o.kind == b.kind && (o.pos - b.pos).len2() < 144.0 => (o.pos, o.face),
-                _ => (b.pos, b.face),
+            let (p0, f0, v0) = match old.as_ref().and_then(|o| o.bodies.get(i)) {
+                Some(o) if o.alive && o.kind == b.kind && (o.pos - b.pos).len2() < 144.0 => (o.pos, o.face, o.vel),
+                _ => (b.pos, b.face, b.vel),
             };
             let p = p0.lerp(b.pos, t);
             let q = v3(p, m.h(p));
@@ -361,24 +435,26 @@ impl GameWorld {
             if d > FAR || !sees(q, 4.0) {
                 continue;
             }
-            let f = f0.lerp(b.face, t).norm_or(b.face);
-            let c = if b.carry > 0 && b.kind as u8 >= Kind::Worker as u8 {
-                let g = GOOD_COLORS[(b.carry as usize - 1).min(GOODS - 1)];
-                [g[0], g[1], g[2], 1.0]
-            } else {
-                Self::color(&s, b.nation)
-            };
+            let face = f0.lerp(b.face, t).norm_or(b.face);
             // Odometer minus what is still to be travelled in this frame's blend.
             let odo = b.odo - p.dist(b.pos);
-            let state = if b.kind == Kind::Worker { if b.state == 1 { 9.0 } else { 0.0 } } else { b.state as f32 };
-            let seed = hashf(i as u32, 1, 1);
-            let buf = &mut parts.units[b.kind as usize][(d > near) as usize].buf;
-            buf.extend([f.x, state, (b.carry > 0) as u8 as f32, q.x]);
-            buf.extend([f.y, b.cd as f32, b.vel.len(), q.y]);
-            buf.extend([odo, seed, 0.0, q.z]);
-            buf.extend(c);
+            let act = if b.kind == Kind::Worker { if b.state == 1 { 9 } else { 0 } } else { b.state };
+            if d < near {
+                let vel = v0.lerp(b.vel, t);
+                let armed = b.kind.is_soldier() && b.target != u32::MAX;
+                let to = Drive { pos: p, vel, face, act, cd: b.cd, armed, carry: b.carry > 0, hp: b.hp, odo };
+                parts.crew.want(i, b.kind as u8, b.nation, to, &m);
+                continue;
+            }
+            let buf = &mut parts.units[b.kind as usize].buf;
+            buf.extend([face.x, act as f32, (b.carry > 0) as u8 as f32, q.x]);
+            buf.extend([face.y, b.cd as f32, b.vel.len(), q.y]);
+            buf.extend([odo, hashf(i as u32, 1, 1), 0.0, q.z]);
+            buf.extend(Self::body_color(&s, b));
         }
-        for (i, b) in self.corpses.iter().enumerate() {
+        let mut late = 24;
+        let mut shown = vec![false; self.corpses.len()];
+        for (i, b) in self.corpses.iter_mut().enumerate() {
             let age = (clock - b.at) as f32;
             let slide = age.min(0.5);
             let p = b.pos + b.vel * (slide * (1.0 - slide));
@@ -387,25 +463,55 @@ impl GameWorld {
             if d > FAR * 0.5 || !sees(q, 4.0) {
                 continue;
             }
-            let buf = &mut parts.units[b.kind as usize][(d > near * 0.6) as usize].buf;
+            if d < near && b.rig.is_none() && late > 0 {
+                late -= 1;
+                let to = Drive { pos: b.pos, face: b.face, ..Default::default() };
+                let mut r = Box::new(Rig::new(b.kind as u8, b.nation, i as u32, to, &m));
+                r.drop_dead(b.vel);
+                r.settle(&m);
+                b.rig = Some(r);
+            }
+            if d < near && b.rig.is_some() {
+                shown[i] = true;
+                continue;
+            }
+            let buf = &mut parts.units[b.kind as usize].buf;
             buf.extend([b.face.x, 0.0, 0.0, q.x, b.face.y, 0.0, 0.0, q.y]);
             buf.extend([0.0, hashf(i as u32, 2, 1), age.max(0.01), q.z]);
             let big = matches!(b.kind, Kind::Cavalry | Kind::Wagon);
             let c = Self::color(&s, b.nation);
             buf.extend([c[0], c[1], c[2], if big { 2.0 } else { 1.0 }]);
         }
-        for u in &mut parts.units {
-            u.iter_mut().for_each(|c| c.flush());
-        }
+        parts.units.iter_mut().for_each(|c| c.flush());
 
         for (i, r) in s.regs.iter().enumerate().filter(|(_, r)| r.alive && !r.members.is_empty()) {
-            let p = old.as_ref().and_then(|o| o.regs.get(i)).map_or(r.pos, |o| o.pos.lerp(r.pos, t));
+            let was = old.as_ref().and_then(|o| o.regs.get(i)).map_or(r.pos, |o| o.pos);
+            let p = was.lerp(r.pos, t);
             let q = v3(p, m.h(p));
-            if q.distance_to(eye) < FAR && sees(q, 8.0) {
-                let c = Self::color(&s, r.nation);
-                parts.live[0].put(q, v2(0.8, 0.6), Vector3::ONE * 1.15, c);
+            let d = q.distance_to(eye);
+            if d > FAR || !sees(q, 8.0) {
+                continue;
+            }
+            if d < CLOTH * detail {
+                let vel = ((r.pos - was) * (1.0 / DT)).clamp_len(8.0);
+                let to = Drive { pos: p, vel, face: v2(0.8, 0.6), ..Default::default() };
+                parts.crew.want(i, rig::BANNER, r.nation, to, &m);
+            } else {
+                parts.live[0].put(q, v2(0.8, 0.6), Vector3::ONE * 1.15, Self::color(&s, r.nation));
             }
         }
+        let dead = self.corpses.iter_mut().zip(&shown).filter(|(_, s)| **s).filter_map(|(c, _)| c.rig.as_mut());
+        parts.crew.advance(&m, dt, dead);
+        for c in self.corpses.iter().zip(&shown).filter(|(_, s)| **s).map(|(c, _)| c) {
+            let sink = ((clock - c.at) as f32 - 80.0).max(0.0) * 0.1;
+            if let Some(r) = &c.rig {
+                parts.crew.show(r, eye, Self::color(&s, c.nation), sink);
+            }
+        }
+        parts.crew.finish(eye, |r, i| match s.bodies.get(i) {
+            Some(b) if r.kind != rig::BANNER => Self::body_color(&s, b),
+            _ => Self::color(&s, r.nation),
+        });
         for a in &s.arrows {
             let back = DT * (1.0 - t);
             let q = v3(a.pos - a.vel * back, a.z - a.vz * back);

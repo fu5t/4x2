@@ -1,6 +1,6 @@
 extends Node
 ## Plays the game without a person and takes screenshots, to check looks, orders and multiplayer.
-##   godot --path game -- --tool=shots [--scene=look|battle|host|join|speed] [--port=N]
+##   godot --path game -- --tool=shots [--scene=look|battle|bodies|host|join|speed] [--port=N]
 ## Pictures go to user://shots.
 
 var main: Node
@@ -78,6 +78,7 @@ func battle() -> void:
 	w.set_speed(8)
 	var hot := {}
 	var said := 0
+	w.hide() # Nothing to look at on the way, so do not draw it.
 	while hot.is_empty() and main.status.day < 400:
 		await _wait(1)
 		if main.status.day >= said:
@@ -88,16 +89,43 @@ func battle() -> void:
 		for r in main.regs:
 			if r.fighting and r.nation == 0 and main.regs.any(func(o): return o.nation == foe and o.pos.distance_to(r.pos) < 25.0):
 				hot = r
+	w.show()
 	w.set_speed(1)
 	if hot.is_empty():
 		print("no battle happened by day ", main.status.day)
 		return
 	print("battle on day ", main.status.day)
 	var t: int = main.status.tick
-	for i in 3:
-		while main.status.tick < t + i * 45:
+	main.hud.hide()
+	for i in 6:
+		while main.status.tick < t + i * 40:
 			await _wait(1)
-		await _view("battle%d" % i, hot.pos, [38.0, 24.0, 70.0][i])
+		# The regiments move on; follow the fight.
+		for r in main.regs:
+			if r.id == hot.id:
+				hot = r
+		await _view("battle%d" % i, hot.pos, [38.0, 14.0, 14.0, 24.0, 11.0, 70.0][i])
+
+
+## Close-ups of soldiers, workers and wagons, to judge how bodies move.
+func bodies() -> void:
+	await _take(0)
+	await _until(6)
+	main.hud.hide()
+	for kind in 4:
+		for r in main.regs:
+			if r.nation == 0 and r.kind == kind:
+				await _view("still%d" % kind, r.pos, 9.0)
+				w.order_move(PackedInt32Array([r.id]), r.pos + Vector3(-40, 0, 60), Vector3(0, 0, 1))
+				break
+	for i in 60:
+		await _wait(1)
+	for kind in 4:
+		for r in main.regs:
+			if r.nation == 0 and r.kind == kind:
+				await _view("march%d" % kind, r.pos, 9.0)
+				break
+	await _view("work", w.province(main.nations[0].capital).sites[0].pos, 14.0)
 
 
 func host() -> void:
