@@ -119,7 +119,8 @@ impl Sim {
             let mid = mid * (1.0 / r.members.len() as f32);
             let r = &mut self.regs[i];
             if (r.at as usize) < r.path.len() {
-                let mut speed = r.kind.stats().speed * 0.85;
+                let limit = if r.order == Order::Move && !r.routing { r.pace } else { 99.0 };
+                let mut speed = r.kind.stats().speed.min(limit) * 0.85;
                 if r.routing {
                     speed *= 1.3;
                 } else {
@@ -341,7 +342,7 @@ impl Sim {
         let r = &mut self.regs[i];
         r.supply = (r.supply - 1.0).max(0.0);
         if let Some(t) = town {
-            let want = ((30.0 - r.supply) * need).min(self.provs[t].stock[FOOD] - self.provs[t].pop * 0.01).max(0.0);
+            let want = ((60.0 - r.supply) * need).min(self.provs[t].stock[FOOD] - self.provs[t].pop * 0.01).max(0.0);
             self.provs[t].stock[FOOD] -= want;
             self.regs[i].supply += want / need;
             // Losses are replaced at towns with barracks while recruits and arms last.
@@ -359,11 +360,25 @@ impl Sim {
                 self.bodies[m].hp = (self.bodies[m].hp + 6.0).min(kind.stats().hp);
             }
         } else if self.regs[i].supply <= 0.0 {
+            // Hunger thins the ranks slowly: a few men a day fall out for good.
             for k in 0..n {
-                let m = self.regs[i].members[k] as usize;
-                self.bodies[m].hp -= 3.0;
+                let m = self.regs[i].members[k];
+                if hash(m, self.tick, 21) % 40 == 0 {
+                    self.bodies[m as usize].hp = 0.0;
+                }
             }
-        } else if self.regs[i].supply < 14.0 && !self.regs[i].supply_coming {
+        }
+        // Troops in enemy land take food from a town they stand by.
+        if self.regs[i].supply < 20.0 {
+            let prey = (0..self.provs.len())
+                .find(|p| self.at_war(nation, self.provs[*p].controller) && self.provs[*p].pos.dist(pos) < 90.0);
+            if let Some(p) = prey {
+                let take = (need * 3.0).min(self.provs[p].stock[FOOD]);
+                self.provs[p].stock[FOOD] -= take;
+                self.regs[i].supply += take / need;
+            }
+        }
+        if town.is_none() && self.regs[i].supply < 32.0 && !self.regs[i].supply_coming {
             self.send_supply(i, need);
         }
     }

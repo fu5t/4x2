@@ -181,9 +181,10 @@ impl Sim {
             path: vec![],
             at: 0,
             morale: 80.0,
-            supply: 30.0,
+            supply: 60.0,
             supply_coming: false,
             routing: false,
+            pace: 99.0,
             engaged: false,
             foe: u16::MAX,
             kills: 0,
@@ -445,7 +446,10 @@ impl Sim {
                 // Archers stand behind the infantry, horse on the last rank's flanks.
                 regs.sort_by_key(|r| (self.regs[*r as usize].kind as u8, *r));
                 regs.dedup();
+                // One army, one speed: horse and archers do not run ahead of the spears.
+                let pace = regs.iter().map(|r| self.regs[*r as usize].kind.stats().speed).fold(99.0, f32::min);
                 for (k, r) in regs.iter().enumerate() {
+                    self.regs[*r as usize].pace = pace;
                     let p = self.line_pos(to, dir, k, regs.len());
                     self.order_move(*r, p, dir);
                 }

@@ -1,6 +1,6 @@
 [workspace]
-members = ["sim", "net", "server"]
-default-members = ["sim", "net", "server"]
+members = ["sim", "net", "server", "client"]
+default-members = ["sim", "net", "server", "client"]
 resolver = "2"
 
 [workspace.package]

@@ -149,7 +149,7 @@ impl Sim {
                 if reg.pos.dist(pos) < 16.0 {
                     let days = w.amt / (reg.members.len().max(1) as f32 * 0.01);
                     let reg = &mut self.regs[r as usize];
-                    reg.supply = (reg.supply + days).min(45.0);
+                    reg.supply = (reg.supply + days).min(75.0);
                     reg.supply_coming = false;
                     self.remove_wagon(i);
                     continue;
@@ -232,7 +232,7 @@ impl Sim {
                 let nation = self.regs[r].nation;
                 if good == FOOD {
                     let days = amt / (self.regs[r].members.len() as f32 * 0.01);
-                    self.regs[r].supply = (self.regs[r].supply + days).min(45.0);
+                    self.regs[r].supply = (self.regs[r].supply + days).min(75.0);
                 } else {
                     let home = self
                         .nearest_town(pos, nation)
@@ -277,7 +277,7 @@ impl Sim {
 
     pub fn send_supply(&mut self, reg: usize, need: f32) {
         let (pos, nation) = (self.regs[reg].pos, self.regs[reg].nation);
-        let amt = need * 30.0;
+        let amt = need * 40.0;
         let from = (0..self.provs.len())
             .filter(|p| self.provs[*p].controller == nation && self.provs[*p].stock[FOOD] > amt + 8.0)
             .min_by_key(|p| self.provs[*p].pos.dist(pos) as u32);

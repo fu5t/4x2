@@ -244,6 +244,8 @@ pub struct Regiment {
     pub supply: f32, // days of food carried
     pub supply_coming: bool,
     pub routing: bool,
+    /// Speed limit while marching with slower units.
+    pub pace: f32,
     pub engaged: bool,
     pub foe: u16, // nearest hostile regiment, or u16::MAX
     pub kills: u32,
