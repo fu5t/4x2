@@ -13,8 +13,11 @@ router, or everyone can use a free virtual network such as Tailscale. All player
 
 | Control | Action |
 |---|---|
-| W A S D, wheel, middle mouse, Q E | Move, zoom, turn the camera |
-| Drag, click, Shift | Select regiments |
+| Drag, W A S D | Move the map |
+| Wheel, double-click | Zoom towards the cursor |
+| Ctrl+drag, middle-drag, right-drag with nothing selected, Q E | Turn and tilt |
+| N, Home | Face north again, go to your capital |
+| Click, Shift+click, Shift+drag | Select regiments |
 | Right-click | March there, or attack an enemy regiment |
 | Right-drag | March there and face that way |
 | H | Halt |

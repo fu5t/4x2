@@ -17,6 +17,8 @@ var shipping := {} ## Set while the player picks a town to send goods to.
 
 var _press := Vector2.ZERO
 var _pressed := false
+var _drag := "" ## What the held left button is doing: "", "pan", "box" or "orbit".
+var _orbit_right := false
 var _aim_from := Vector3.ZERO
 var _aiming := false
 var _slow := 0.0
@@ -59,7 +61,7 @@ func refresh() -> void:
 	towns = world.towns()
 	if me != was and me >= 0 and me < nations.size():
 		cam.jump(towns[nations[me].capital].pos, 230.0)
-		hud.log_line("You rule %s. Drag to select troops, right-click to march." % nations[me].name, true)
+		hud.log_line("You rule %s. Drag to move the map, Shift+drag to select troops, right-click to march." % nations[me].name, true)
 	for c in status.get("chat", []):
 		hud.log_line(c.text if c.from == "" else "%s: %s" % [c.from, c.text], c.from != "")
 	for n in world.take_news(me):
@@ -116,29 +118,42 @@ func _unhandled_input(e: InputEvent) -> void:
 		get_viewport().gui_release_focus()
 		if e.button_index == MOUSE_BUTTON_LEFT:
 			if e.pressed:
+				if e.double_click and shipping.is_empty() and pick_regiment(e.position) < 0:
+					cam.zoom_at(e.position, 0.5)
+					return
 				_press = e.position
 				_pressed = true
+				_drag = "orbit" if e.ctrl_pressed else ""
 			elif _pressed:
 				_pressed = false
 				overlay.box = Rect2()
-				if _press.distance_to(e.position) > 8.0:
-					_select_box(Rect2(_press, Vector2.ZERO).expand(e.position), e.shift_pressed)
-				else:
+				if _drag == "box":
+					_select_box(Rect2(_press, Vector2.ZERO).expand(e.position), true)
+				elif _drag == "":
 					_click(e.position, e.shift_pressed)
+				cam.release()
+				_drag = ""
 		elif e.button_index == MOUSE_BUTTON_RIGHT:
 			if e.pressed:
 				if not shipping.is_empty():
 					shipping = {}
-				elif not chosen.is_empty():
+				elif chosen.is_empty():
+					_orbit_right = true
+				else:
 					_aim_from = ground_at(e.position)
 					_aiming = _aim_from.y > -999.0
-			elif _aiming:
-				_aiming = false
-				overlay.aim = []
-				_command(e.position)
+			else:
+				_orbit_right = false
+				if _aiming:
+					_aiming = false
+					overlay.aim = []
+					_command(e.position)
 	elif e is InputEventMouseMotion:
-		if _pressed and _press.distance_to(e.position) > 8.0:
-			overlay.box = Rect2(_press, Vector2.ZERO).expand(e.position)
+		# The button mask catches a release that a panel swallowed.
+		if _pressed and e.button_mask & MOUSE_BUTTON_MASK_LEFT:
+			_left_drag(e)
+		elif _orbit_right and e.button_mask & MOUSE_BUTTON_MASK_RIGHT:
+			cam.orbit(e.relative)
 		if _aiming:
 			var to := ground_at(e.position)
 			overlay.aim = [_aim_from, to] if to.distance_to(_aim_from) > 6.0 else []
@@ -150,6 +165,7 @@ func _unhandled_input(e: InputEvent) -> void:
 			KEY_3: world.set_speed(4)
 			KEY_4: world.set_speed(8)
 			KEY_H: world.order_halt(PackedInt32Array(chosen))
+			KEY_N: cam.face_north()
 			KEY_HOME:
 				if me >= 0:
 					cam.jump(towns[nations[me].capital].pos)
@@ -160,6 +176,20 @@ func _unhandled_input(e: InputEvent) -> void:
 					clear_choice()
 				else:
 					hud.toggle_menu()
+
+
+## Dragging moves the map as in Google Maps; Shift boxes troops, Ctrl turns and tilts.
+func _left_drag(e: InputEventMouseMotion) -> void:
+	if _drag == "" and _press.distance_to(e.position) > 8.0:
+		if e.shift_pressed:
+			_drag = "box"
+		else:
+			_drag = "pan"
+			cam.grab(_press)
+	match _drag:
+		"pan": cam.drag_to(e.position)
+		"box": overlay.box = Rect2(_press, Vector2.ZERO).expand(e.position)
+		"orbit": cam.orbit(e.relative)
 
 
 func clear_choice() -> void:

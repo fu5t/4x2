@@ -1,4 +1,5 @@
 use crate::*;
+use sim::Sim;
 use std::collections::BTreeMap;
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -112,13 +113,22 @@ struct Game {
 
 impl Game {
     fn new(start: Start, tick: u32) -> Self {
+        // A save remembers who played. Nobody is connected yet, so free those nations.
+        let mut orders = vec![];
+        if let Start::Load(s) = &start {
+            for (i, n) in Sim::load(s).iter().flat_map(|s| s.nations.iter().enumerate()) {
+                if n.human.is_some() {
+                    orders.push((i as u8, Cmd::Control { nation: i as u8, player: None }));
+                }
+            }
+        }
         Game {
             peers: BTreeMap::new(),
             base: start,
             tick,
             log: vec![],
             epochs: 0,
-            orders: vec![],
+            orders,
             speed: 0,
             asked: None,
             asks: 0,
