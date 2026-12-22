@@ -298,7 +298,7 @@ func _fill() -> void:
 			return
 	else:
 		key += _coarse(data)
-	if key == _last:
+	if key == _last or (_last != "" and _pressing()):
 		return
 	_last = key
 	for c in _body.get_children():
@@ -308,6 +308,11 @@ func _fill() -> void:
 		"province": _fill_province(data)
 		"nation": _fill_nation(data)
 		"nations", "pick": _fill_nations()
+
+
+## A button that is rebuilt between press and release loses the click, so panels wait for the release.
+func _pressing() -> bool:
+	return Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
 
 
 ## Text of the data with fractions cut off: a change nobody can see is not a change.
@@ -456,7 +461,7 @@ func _nation_line(n: Dictionary) -> String:
 
 func _show_offers() -> void:
 	var list: Array = main.nations[main.me].offers if main.me >= 0 else []
-	if str(list) == _offers_key:
+	if str(list) == _offers_key or _pressing():
 		return
 	_offers_key = str(list)
 	for c in _offers.get_children():
@@ -480,7 +485,7 @@ func _show_army() -> void:
 	var key := ""
 	for r in list:
 		key += "%d:%d:%d:%d " % [r.id, r.men, r.morale / 5, r.supply / 3]
-	if key == _army_key:
+	if key == _army_key or _pressing():
 		return
 	_army_key = key
 	for c in _army_row.get_children():

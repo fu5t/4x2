@@ -31,6 +31,7 @@ cargo run --release -p server -- bench 10000  # tick time in a big battle
 ./build.sh                               # library for the editor, then: godot --path game
 ./build.sh windows                       # build/windows/PhysicalRealms.exe (keep client.dll beside it)
 godot --path game -- --tool=shots --scene=look|battle|host|join   # plays by itself, screenshots in user://shots
+godot --path game -- --tool=clicks        # presses a panel button while time runs; no click may be lost
 ```
 
 Balance numbers: units and buildings in `sim/src/state.rs`, production and taxes in `sim/src/econ.rs`.
