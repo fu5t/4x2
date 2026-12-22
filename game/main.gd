@@ -22,6 +22,7 @@ var _orbit_right := false
 var _aim_from := Vector3.ZERO
 var _aiming := false
 var _slow := 0.0
+var _tool := false
 var _sounds: Array[AudioStreamPlayer3D] = []
 
 
@@ -39,6 +40,7 @@ func _ready() -> void:
 		_sounds.append(p)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--tool="):
+			_tool = true
 			add_child(load("res://tools/%s.gd" % a.trim_prefix("--tool=")).new())
 
 
@@ -69,6 +71,15 @@ func refresh() -> void:
 	hud.refresh()
 
 
+## Full speed only while someone plays: a menu or a window in the background needs few frames.
+## The world keeps its pace, because its ticks do not depend on frames. Tools always run at full speed.
+func _save_power() -> void:
+	if _tool:
+		return
+	var idle: bool = not status.get("ready", false) or not get_window().has_focus()
+	Engine.max_fps = 20 if idle else 0
+
+
 func _process(dt: float) -> void:
 	regs = world.regiments()
 	chosen = chosen.filter(func(r): return regs.any(func(x): return x.id == r and x.nation == me))
@@ -76,6 +87,7 @@ func _process(dt: float) -> void:
 	if _slow <= 0.0:
 		_slow = 0.2
 		refresh()
+		_save_power()
 	var g: ShaderMaterial = world.ground_material
 	g.set_shader_parameter("far", cam.height_blend())
 	$World/Env.environment.fog_density = lerpf(0.55, 0.12, cam.height_blend())
