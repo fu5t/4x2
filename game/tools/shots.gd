@@ -1,6 +1,6 @@
 extends Node
 ## Plays the game without a person and takes screenshots, to check looks, orders and multiplayer.
-##   godot --path game -- --tool=shots [--scene=look|battle|bodies|clash|host|join|speed] [--port=N]
+##   godot --path game -- --tool=shots [--scene=look|battle|bodies|motion|clash|host|join|speed] [--port=N]
 ## Pictures go to user://shots.
 
 var main: Node
@@ -141,6 +141,31 @@ func clash() -> void:
 		await _view("clash%d" % i, at, d[1])
 		await _rate("clash%d" % i)
 		i += 1
+
+
+## Frames of a march in quick succession, to judge movement. Use a small --resolution so that time runs evenly.
+func motion() -> void:
+	await _take(0)
+	await _until(6)
+	main.hud.hide()
+	main.overlay.hide()
+	var id: int = main.regs.filter(func(r): return r.nation == 0 and r.kind == 1)[0].id
+	var at: Vector3 = main.regs.filter(func(r): return r.id == id)[0].pos
+	w.order_move(PackedInt32Array([id]), at + Vector3(80, 0, 40), Vector3(1, 0, 0))
+	var pics := []
+	var t := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t < 9000:
+		for r in main.regs:
+			if r.id == id:
+				main.cam.jump(r.pos + Vector3(0, 0, 3), 9.0)
+				main.cam.fov = 22.0
+				main.cam.snap()
+		await RenderingServer.frame_post_draw
+		if Time.get_ticks_msec() - t > 3000:
+			pics.append(get_viewport().get_texture().get_image())
+	print("motion: %d frames in 6 s" % pics.size())
+	for i in pics.size():
+		pics[i].save_png("user://shots/motion%03d.png" % i)
 
 
 func host() -> void:

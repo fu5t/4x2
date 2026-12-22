@@ -81,6 +81,8 @@ func _process(dt: float) -> void:
 	$World/Env.environment.fog_density = lerpf(0.55, 0.12, cam.height_blend())
 	g.set_shader_parameter("width", clampf(cam.reach * 0.0035, 0.5, 5.0))
 	g.set_shader_parameter("chosen", province)
+	world.prop_material.set_shader_parameter("focus", Vector3(cam._focus.x, cam._base + 1.0, cam._focus.z))
+	world.prop_material.set_shader_parameter("eye", cam.global_position)
 	for p in world.take_clashes():
 		if cam.global_position.distance_to(p) < 200.0:
 			for s in _sounds:

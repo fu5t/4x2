@@ -41,6 +41,8 @@ pub const BANNER: u8 = 6;
 /// Banner points: foot and top of the pole, then the upper and the lower edge of the cloth.
 const CLOTH: usize = 5;
 
+/// Pull of the earth on a swinging leg. Short legs step fast, so it is stronger than life.
+const LEG_G: f32 = 22.0;
 const PEL_H: f32 = 0.72;
 const HORSE_H: f32 = 1.12;
 const CART_H: f32 = 0.82;
@@ -87,7 +89,6 @@ const RADIUS: [f32; MAX] = [
 
 #[derive(Clone, Copy, Default)]
 struct Step {
-    from: Vector3,
     /// Progress of the swing, 1 or more when the foot stands.
     t: f32,
     long: f32,
@@ -124,6 +125,8 @@ pub struct Rig {
     limp: bool,
     stun: f32,
     calm: f32,
+    /// A worker is raising the tool, not striking with it.
+    lift: bool,
     time: f32,
 }
 
@@ -174,6 +177,7 @@ impl Rig {
             limp: false,
             stun: 0.0,
             calm: 0.0,
+            lift: true,
             time: seed * 60.0,
         };
         r.stand(map);
@@ -294,7 +298,6 @@ impl Rig {
                 // Out of sight for a while: carry the pose over instead of dragging it.
                 let d = vec3(jump, map.h(self.to.pos) - map.h(self.at.pos));
                 self.x[..self.n].iter_mut().for_each(|x| *x += d);
-                self.steps.iter_mut().for_each(|s| s.from += d);
                 self.at.pos = self.to.pos;
             }
             self.react();
@@ -339,7 +342,9 @@ impl Rig {
             self.v[SHO_L] += blow * if side > 0.0 { 0.6 } else { 1.3 };
             self.v[HEAD] += blow * 1.5;
             self.v[HAND_L] += blow + f.y * k * 0.7;
-            self.stun = 0.45;
+            // Knocked off balance: the feet have to catch up with the hips.
+            self.v[PEL] += blow * 0.7;
+            self.stun = 0.3 + k * 0.09;
         }
     }
 
@@ -514,24 +519,36 @@ impl Rig {
             }
         } else {
             let swing = self.walk(0, 2, FOOT_R, here, f, av, 0.36, 0.13, ground, h, fixed);
-            // The weight goes over the foot that stands, which makes the walk a waddle.
-            let lean = f.x * (swing * 0.10);
-            let bob = 0.045 * swing.abs() - if speed > 0.3 { 0.03 } else { 0.0 };
-            self.pull(PEL, here + up * (PEL_H + bob) + lean, av, 300.0, 26.0, h);
+            // Only legs on the ground can carry. Between steps the body falls, and a blow buckles the knees.
+            let legs = [FOOT_R, FOOT_L].iter().filter(|i| fixed[**i]).count() as f32;
+            let carry = [0.0, 0.8, 1.0][legs as usize] * m;
+            let lean = f.x * (swing * 0.11);
+            let p = here + up * (PEL_H + 0.02) + lean;
+            let (x, v) = (self.x[PEL], self.v[PEL]);
+            let mut push = (p - x) * (190.0 * (0.4 + 0.6 * m)) + (av - v) * (17.0 * (0.4 + 0.6 * m));
+            push.y = ((p.y - x.y) * 330.0 + (av.y - v.y) * 16.0) * carry - 9.0 * (1.0 - carry);
+            self.v[PEL] += push * h;
             for (k, foot) in [(KNEE_R, FOOT_R), (KNEE_L, FOOT_L)] {
                 let mid = (self.x[PEL] + self.x[foot]) * 0.5 + f.z * 0.2;
                 self.pull(k, mid, av, 160.0, 14.0, h);
             }
         }
 
-        let sway = f.x * ((t * 1.3 + self.seed * 40.0).sin() * 0.03) + f.z * ((t * 0.9).sin() * 0.02);
+        // Standing still is work: now and then the balance slips, and the muscles catch it.
+        if hashf((t * 60.0) as u32, (self.seed * 1e6) as u32, 6) < h * 0.9 {
+            let k = |i: u32| hashf(t.to_bits(), i, 6) - 0.5;
+            let slip = Vector3::new(k(1), 0.0, k(2)) * 1.6;
+            self.v[SHO_R] += slip;
+            self.v[SHO_L] += slip;
+            self.v[HEAD] += slip * 1.5;
+        }
         let bend = if working { 0.18 } else if d.carry { 0.14 } else if d.armed { 0.08 } else { 0.0 };
-        let lean = f.z * (speed * 0.035 + bend) + sway;
+        let lean = f.z * (speed * 0.045 + bend);
         let mid = self.x[PEL] + up * 0.51 + lean;
-        self.pull(SHO_R, mid + f.x * 0.24, av, 150.0 * m, 9.0 * m, h);
-        self.pull(SHO_L, mid - f.x * 0.24, av, 150.0 * m, 9.0 * m, h);
+        self.pull(SHO_R, mid + f.x * 0.24, av, 105.0 * m, 4.8 * m, h);
+        self.pull(SHO_L, mid - f.x * 0.24, av, 105.0 * m, 4.8 * m, h);
         let neck = (self.x[SHO_R] + self.x[SHO_L]) * 0.5;
-        self.pull(HEAD, neck + up * 0.37 + lean * 0.35, av, 130.0 * m, 7.0 * m, h);
+        self.pull(HEAD, neck + up * 0.37 + lean * 0.35, av, 85.0 * m, 3.6 * m, h);
 
         // Arms hang by their weight; hands reach for what they do.
         for i in [ELB_R, ELB_L, HAND_R, HAND_L] {
@@ -555,8 +572,16 @@ impl Rig {
             2 if d.cd > 0 && d.cd < 16 => ((-0.12, 0.06, 0.06), (0.0, 0.0, 1.0), (0.10, 0.04, 0.55), 200.0, 200.0),
             2 => ((0.08, -0.46, 0.08), (0.0, 0.0, 1.0), (-0.02, -0.36, 0.28), 40.0, 70.0),
             4 if working => {
-                let k = (t * 0.9 + self.seed).fract();
-                if k < 0.6 {
+                // Lift until the tool is really up, then let it fall until it really hits the ground.
+                let (tool, over) = (self.x[TIP].y, self.x[HEAD].y + 0.15);
+                if self.lift && tool > over {
+                    self.lift = false;
+                } else if !self.lift && tool < ground(self.x[TIP]) + 0.18 {
+                    self.lift = true;
+                    self.v[TIP].y = self.v[TIP].y.abs() * 0.4;
+                    self.v[HAND_R].y += 1.0;
+                }
+                if self.lift {
                     ((0.0, 0.34, 0.10), (0.0, 0.8, -0.6), (0.30, 0.26, 0.16), 130.0, 110.0)
                 } else {
                     ((-0.08, -0.40, 0.44), (0.0, -0.7, 0.75), (0.28, -0.42, 0.40), 330.0, 260.0)
@@ -566,12 +591,12 @@ impl Rig {
             4 => ((0.08, -0.40, 0.16), (0.0, 0.7, 0.7), (-0.06, -0.48, 0.06), 60.0, 30.0),
             _ => ((-0.08, -0.26, 0.42), (0.0, 0.0, 1.0), (0.08, -0.26, 0.42), 120.0, 120.0),
         };
-        self.pull(HAND_R, r + b.of(hand.0, hand.1, hand.2), av, kr * m, 9.0 * m, h);
-        self.pull(HAND_L, l + b.of(left.0, left.1, left.2), av, kl * m, 8.0 * m, h);
+        self.pull(HAND_R, r + b.of(hand.0, hand.1, hand.2), av, kr * m, 6.0 * m, h);
+        self.pull(HAND_L, l + b.of(left.0, left.1, left.2), av, kl * m, 5.5 * m, h);
         // At rest a spear points to the sky, whatever the body does.
         let f2 = if d.armed || hit || working { b } else { Frame { x: f.x, y: up, z: f.z } };
         let way = unit(f2.of(tip.0, tip.1, tip.2), up) * self.reach();
-        self.pull(TIP, self.x[HAND_R] + way, av, 170.0 * m, 9.0 * m, h);
+        self.pull(TIP, self.x[HAND_R] + way, av, 150.0 * m, 6.5 * m, h);
     }
 
     /// Two feet that step in turn. Returns -1 to 1: which side carries the weight.
@@ -596,14 +621,17 @@ impl Rig {
             let i = foot + k * stride;
             let home = here + f.x * (wide * side);
             if self.foot(slot + k, i, home, av, most, other, ground, h) {
-                weight -= side * (self.steps[slot + k].t * std::f32::consts::PI).sin();
+                weight -= side;
+            } else {
+                fixed[i] = true;
             }
-            fixed[i] = true;
         }
         weight
     }
 
     /// Hold or move one foot. A standing foot does not slide: the body moves over it until it must step.
+    /// A step is a throw: a kick off the ground, a pull towards the next foothold, and whatever ground comes first.
+    /// Returns whether the foot is in the air.
     fn foot(
         &mut self,
         s: usize,
@@ -620,29 +648,36 @@ impl Rig {
         let way = if going { av / speed } else { Vector3::ZERO };
         let reach = (0.08 + speed * 0.12).min(most);
         let mut st = self.steps[s];
+        let low = ground(self.x[i]) + RADIUS[i];
         if st.t >= 1.0 {
             let mut off = home - self.x[i];
             off.y = 0.0;
             let late = if going { off.dot(way) - reach * 0.75 } else { off.length() - 0.13 };
             let far = off.length() > most * 1.7;
             if (late > 0.0 && may) || far {
-                st = Step { from: self.x[i], t: 0.0, long: (1.7 * reach / speed.max(0.5)).clamp(0.11, 0.3) };
+                st = Step { t: 0.0, long: (1.7 * reach / speed.max(0.5)).clamp(0.12, 0.3) };
+                // Just enough kick to stay in the air for the length of the step.
+                self.v[i] = av + Vector3::UP * (0.5 * LEG_G * st.long * (1.0 + 0.3 * self.seed));
+            } else {
+                self.x[i].y = low;
+                self.v[i] = Vector3::ZERO;
             }
         }
-        let moving = st.t < 1.0;
-        if moving {
-            st.t = (st.t + h / st.long).min(1.0);
-            let land = home + way * reach;
-            let k = st.t * st.t * (3.0 - 2.0 * st.t);
-            let mut p = st.from.lerp(land, k);
-            let arc = (st.t * std::f32::consts::PI).sin();
-            p.y = ground(p) + RADIUS[i] + arc * (0.10 + speed.min(6.0) * 0.045);
-            self.x[i] = p;
-        } else {
-            self.x[i].y = ground(self.x[i]) + RADIUS[i];
+        let flying = st.t < 1.0;
+        if flying {
+            st.t += h / st.long;
+            let mut to = home + way * reach;
+            to.y = self.x[i].y;
+            // The leg swings like a spring that is released: it overshoots a little and never repeats exactly.
+            let snap = 2.6 / st.long;
+            let fall = self.v[i].y - LEG_G * h;
+            self.pull(i, to, Vector3::new(av.x, 0.0, av.z), snap * snap, 1.5 * snap, h);
+            self.v[i].y = fall;
+            let landed = st.t > 0.4 && self.x[i].y + fall * h <= low;
+            st.t = if landed || st.t > 2.5 { 1.0 } else { st.t.min(0.99) };
         }
         self.steps[s] = st;
-        moving
+        flying
     }
 
     fn drive_horse(
@@ -662,9 +697,8 @@ impl Rig {
             let may = pair.iter().all(|p| self.steps[2 + p].t >= 1.0);
             let was = self.steps[2 + k].t < 1.0;
             let home = c + f.of(at.0, 0.0, at.1);
-            let now = self.foot(2 + k, HOOVES + k, home, av, 0.6, may, ground, h);
-            fixed[HOOVES + k] = true;
-            if was && self.steps[2 + k].t >= 1.0 && now {
+            fixed[HOOVES + k] = !self.foot(2 + k, HOOVES + k, home, av, 0.6, may, ground, h);
+            if was && self.steps[2 + k].t >= 1.0 {
                 // The leg takes the weight and throws the body up again.
                 let kick = Vector3::UP * (0.22 * speed.min(7.0));
                 if k < 2 {
@@ -681,12 +715,11 @@ impl Rig {
         for (i, x, z) in [(RUMP, 0.0, -0.6), (WITH_R, 0.22, 0.52), (WITH_L, -0.22, 0.52)] {
             let mut p = c + f.of(x, 0.0, z);
             p.y = ground(p) + HORSE_H;
-            self.pull(i, p, av, 190.0, 13.0, h);
+            self.pull(i, p, av, 170.0, 9.0, h);
         }
         let t = self.trunk(RUMP);
         let neck = (self.x[WITH_R] + self.x[WITH_L]) * 0.5;
-        let nod = (self.time * 1.1 + self.seed * 9.0).sin() * 0.05;
-        self.pull(MUZZLE, neck + t.of(0.0, 0.60 + nod, 0.58), av, 90.0, 6.0, h);
+        self.pull(MUZZLE, neck + t.of(0.0, 0.60, 0.58), av, 80.0, 3.5, h);
     }
 
     /// Returns where the driver sits.
@@ -744,6 +777,48 @@ impl Rig {
     }
 }
 
+/// The least body there is, for figures too far away to have limbs: a weight on a springy stick that hops from foot
+/// to foot. Its head lags, sways and is knocked about by the same forces as a near one.
+#[derive(Clone, Copy, Default)]
+pub struct Stick {
+    /// Lean of the head from the feet, and height of the hop.
+    pub off: Vector3,
+    vel: Vector3,
+    was: V2,
+    odo: f32,
+    hp: f32,
+}
+impl Stick {
+    pub fn advance(&mut self, to: &Drive, h: f32) {
+        let h = h.min(0.05);
+        // What the feet do and the head does not do yet.
+        let jerk = (to.vel - self.was).clamp_len(3.0);
+        self.was = to.vel;
+        self.vel -= vec3(jerk, 0.0) * 0.7;
+        if (to.odo - self.odo).abs() > 0.75 {
+            self.odo = to.odo;
+            let side = if self.vel.dot(vec3(to.face.right(), 0.0)) > 0.0 { -1.0 } else { 1.0 };
+            self.vel += vec3(to.face.right() * (side * 0.7), 0.0);
+            if self.off.y <= 0.02 {
+                self.vel.y = 0.9;
+            }
+        }
+        if to.hp < self.hp - 1.0 {
+            self.vel -= vec3(to.face * 2.5, 0.0);
+        }
+        self.hp = to.hp;
+        let lean = vec3(to.vel * 0.05, 0.0);
+        let flat = Vector3::new(self.off.x, 0.0, self.off.z);
+        let pull = (lean - flat) * 70.0 - Vector3::new(self.vel.x, 0.0, self.vel.z) * 3.5;
+        self.vel += (pull + Vector3::DOWN * 9.0) * h;
+        self.off = (self.off + self.vel * h).limit_length(Some(0.9));
+        if self.off.y < 0.0 {
+            self.off.y = 0.0;
+            self.vel.y = 0.0;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -777,6 +852,31 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A standing foot must not slide, and the upper body must really swing while the legs run.
+    #[test]
+    fn feet_grip_and_bodies_wobble() {
+        let map = Map::generate(7, 8);
+        let (mut r, start) = walker(1, &map);
+        let (dt, mut slid, mut side, mut steps) = (1.0 / 120.0, 0.0f32, [0.0f32; 2], 0);
+        for i in 0..1200 {
+            let t = i as f32 * dt;
+            r.to.pos = start + v2(0.0, 3.0 * t);
+            r.to.vel = v2(0.0, 3.0);
+            let (was, foot) = (r.steps[0].t, r.x[FOOT_R]);
+            r.advance(&map, dt);
+            if was >= 1.0 && r.steps[0].t >= 1.0 {
+                slid = slid.max(v2(r.x[FOOT_R].x - foot.x, r.x[FOOT_R].z - foot.z).len());
+            }
+            steps += (was >= 1.0 && r.steps[0].t < 1.0) as i32;
+            if t > 2.0 {
+                let off = r.x[HEAD].x - r.to.pos.x;
+                side = [side[0].min(off), side[1].max(off)];
+            }
+        }
+        println!("{steps} steps in 10 s, slid {slid} m, head swings {:.2} m", side[1] - side[0]);
+        assert!(slid < 0.002 && (8..45).contains(&steps) && side[1] - side[0] > 0.08);
     }
 
     /// The dead come to rest on the ground.

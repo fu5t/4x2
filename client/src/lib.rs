@@ -439,17 +439,18 @@ impl GameWorld {
             // Odometer minus what is still to be travelled in this frame's blend.
             let odo = b.odo - p.dist(b.pos);
             let act = if b.kind == Kind::Worker { if b.state == 1 { 9 } else { 0 } } else { b.state };
+            let vel = v0.lerp(b.vel, t);
+            let armed = b.kind.is_soldier() && b.target != u32::MAX;
+            let to = Drive { pos: p, vel, face, act, cd: b.cd, armed, carry: b.carry > 0, hp: b.hp, odo };
             if d < near {
-                let vel = v0.lerp(b.vel, t);
-                let armed = b.kind.is_soldier() && b.target != u32::MAX;
-                let to = Drive { pos: p, vel, face, act, cd: b.cd, armed, carry: b.carry > 0, hp: b.hp, odo };
                 parts.crew.want(i, b.kind as u8, b.nation, to, &m);
                 continue;
             }
+            let o = parts.crew.stick(i, &to, dt);
             let buf = &mut parts.units[b.kind as usize].buf;
-            buf.extend([face.x, act as f32, (b.carry > 0) as u8 as f32, q.x]);
-            buf.extend([face.y, b.cd as f32, b.vel.len(), q.y]);
-            buf.extend([odo, hashf(i as u32, 1, 1), 0.0, q.z]);
+            buf.extend([face.x, o.x, (b.carry > 0) as u8 as f32, q.x]);
+            buf.extend([face.y, o.z, 0.0, q.y + o.y]);
+            buf.extend([0.0, hashf(i as u32, 1, 1), 0.0, q.z]);
             buf.extend(Self::body_color(&s, b));
         }
         let mut late = 24;
