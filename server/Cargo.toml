@@ -1,0 +1,8 @@
+[package]
+name = "server"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+sim = { path = "../sim" }
+net = { path = "../net" }
