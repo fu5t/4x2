@@ -140,11 +140,12 @@ impl Sim {
             let c = s.provs[cap].pos;
             for (k, kind) in [Kind::Spear, Kind::Sword, Kind::Archer, Kind::Cavalry].into_iter().enumerate() {
                 let r = s.raise(n, kind, c);
-                let pos = s.line_pos(c, v2(0.0, 1.0), k, 4);
+                let (pos, dir) = s.free_camp(cap, r).unwrap_or((s.line_pos(c, v2(0.0, 1.0), k, 4), v2(0.0, 1.0)));
                 let size = kind.regiment().0 as usize;
-                s.regs[r as usize].pos = pos;
+                let g = &mut s.regs[r as usize];
+                (g.pos, g.dir, g.want_dir) = (pos, dir, dir);
                 for m in 0..size {
-                    let b = s.spawn(kind, n, r as u32, pos + Sim::slot(kind, m, size, v2(0.0, 1.0)));
+                    let b = s.spawn(kind, n, r as u32, pos + Sim::slot(kind, m, size, dir));
                     s.regs[r as usize].members.push(b);
                 }
             }
@@ -500,6 +501,10 @@ impl Sim {
                     let dir = v2(0.0, 1.0);
                     let at = self.line_pos(self.provs[p].pos, dir, self.provs[p].muster.len(), 4);
                     let r = self.raise(n, kind, at);
+                    if let Some((pos, dir)) = self.free_camp(p, r) {
+                        let g = &mut self.regs[r as usize];
+                        (g.pos, g.dir, g.want_dir) = (pos, dir, dir);
+                    }
                     self.provs[p].muster.push((r, men));
                 }
             }

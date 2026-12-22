@@ -1,5 +1,5 @@
 //! Regiments: formations, marching, morale, supply and occupation.
-use crate::map::NONE;
+use crate::map::{NONE, TOWN_R};
 use crate::math::*;
 use crate::state::*;
 
@@ -205,6 +205,17 @@ impl Sim {
         }
     }
 
+    /// The first camp of town `p` that no other regiment stands on or marches to.
+    pub fn free_camp(&self, p: usize, reg: u16) -> Option<(V2, V2)> {
+        let map = self.map();
+        let free = |at: V2| {
+            self.regs.iter().enumerate().all(|(i, r)| {
+                !r.alive || i == reg as usize || r.path.last().copied().unwrap_or(r.pos).dist(at) > 14.0
+            })
+        };
+        map.camps[p].iter().copied().find(|c| free(c.0))
+    }
+
     pub fn nearest_town(&self, p: V2, nation: u8) -> Option<V2> {
         self.provs
             .iter()
@@ -266,14 +277,16 @@ impl Sim {
         if self.tick % 10 != 0 {
             return;
         }
-        // Occupation: count the men who actually stand in the town.
+        // Occupation: attackers must stand in the town itself, while defenders may also hold the camps round it.
         for p in 0..self.provs.len() {
             let (pos, ctrl, owner) = (self.provs[p].pos, self.provs[p].controller, self.provs[p].owner);
             let mut count = [0u32; 64];
             let mut any = false;
             for r in &self.regs {
                 if r.alive && !r.routing && r.pos.dist(pos) < 90.0 {
-                    let c = r.members.iter().filter(|m| self.bodies[**m as usize].pos.dist(pos) < 45.0).count();
+                    let friend = r.nation == ctrl || self.nations[ctrl as usize].rel[r.nation as usize].ally;
+                    let reach = if friend { TOWN_R } else { 45.0 };
+                    let c = r.members.iter().filter(|m| self.bodies[**m as usize].pos.dist(pos) < reach).count();
                     count[r.nation as usize] += c as u32;
                     any |= c > 0 && self.at_war(r.nation, ctrl);
                 }
@@ -348,7 +361,7 @@ impl Sim {
         // One man eats 0.01 food a day. A unit in its own town eats from the granary.
         let need = n as f32 * 0.01;
         let town = (0..self.provs.len())
-            .find(|p| self.provs[*p].controller == nation && self.provs[*p].pos.dist(pos) < 60.0);
+            .find(|p| self.provs[*p].controller == nation && self.provs[*p].pos.dist(pos) < TOWN_R);
         let r = &mut self.regs[i];
         r.supply = (r.supply - 1.0).max(0.0);
         if let Some(t) = town {

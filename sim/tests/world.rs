@@ -139,3 +139,18 @@ fn ruler_and_heir_have_different_names() {
         }
     }
 }
+
+/// In peace regiments camp beside their town, each on its own ground.
+#[test]
+fn armies_camp_outside_the_houses() {
+    for seed in [1, 7, 9] {
+        let mut s = Sim::new(seed, 8);
+        run(&mut s, 200);
+        for (i, r) in s.regs.iter().enumerate().filter(|(_, r)| r.order == Order::Hold) {
+            let town = s.provs.iter().map(|p| p.pos.dist(r.pos)).fold(9e9, f32::min);
+            assert!(town > 50.0, "seed {seed}: unit {i} stands {town} m from the square");
+            let near = s.regs.iter().enumerate().filter(|(j, o)| *j != i && o.order == Order::Hold && o.pos.dist(r.pos) < 14.0);
+            assert_eq!(near.count(), 0, "seed {seed}: unit {i} shares its camp");
+        }
+    }
+}

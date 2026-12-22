@@ -155,7 +155,18 @@ func _piles(cam: Camera3D, view: Rect2) -> Array:
 			piles[key] = {"at": p, "men": x.men, "ids": [x.id], "nation": x.nation, "kind": x.kind,
 				"morale": x.morale, "rout": x.routing, "fight": x.fighting, "supply": x.supply}
 	var order: Array = piles.values()
-	order.sort_custom(func(a, b): return int(a.nation == main.me) < int(b.nation == main.me))
+	# Counters that would cover each other are stacked upwards. The player's own keep their place.
+	order.sort_custom(func(a, b): return a.nation == main.me and b.nation != main.me)
+	var used: Array[Rect2] = []
+	for q in order:
+		q.foot = q.at
+		for i in 8:
+			var r := Rect2(q.at - Vector2(29, 34), Vector2(58, 36)) if q.fight or q.rout else Rect2(q.at - Vector2(29, 22), Vector2(58, 24))
+			var hit := used.filter(func(u): return u.intersects(r))
+			if hit.is_empty() or i == 7:
+				used.append(r)
+				break
+			q.at.y = hit.map(func(u): return u.position.y).min() - 3.0
 	return order
 
 
@@ -164,6 +175,8 @@ func _counters(piles: Array) -> void:
 	for q in piles:
 		var picked: bool = q.ids.any(func(i): return i in main.chosen)
 		var c: Color = main.nations[q.nation].color
+		if q.foot.y - q.at.y > 4.0:
+			draw_line(q.at, q.foot, Color(c, 0.8), 1.5, true)
 		var tag := Rect2(q.at - Vector2(27, 20), Vector2(54, 18))
 		_tags.append([tag.grow(4), q.ids[0]])
 		draw_rect(tag.grow(2 if picked else 1), Color(1, 0.95, 0.6) if picked else Color(0, 0, 0, 0.8))

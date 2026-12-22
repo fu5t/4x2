@@ -44,6 +44,8 @@ pub struct Map {
     pub houses: Vec<House>,
     /// Ground kept free in each town for its tower, barracks and smithy, in that order.
     pub yards: Vec<[V2; 3]>,
+    /// Open ground round each town where regiments camp: the place and the way they face.
+    pub camps: Vec<Vec<(V2, V2)>>,
     house_cells: Vec<Vec<u16>>, // 16 m cells
 }
 
@@ -56,6 +58,9 @@ pub fn center(c: usize) -> V2 {
 }
 /// Size of the tower, barracks and smithy at level 1.
 pub const YARD_R: [f32; 3] = [2.4, 4.0, 3.4];
+/// Distance from the square to the camps, and how near a unit must be to count as at the town.
+pub const CAMP_R: f32 = 66.0;
+pub const TOWN_R: f32 = 85.0;
 const HN: usize = 128;
 fn hcell(p: V2) -> (usize, usize) {
     let c = |v: f32| ((v / 16.0).max(0.0) as usize).min(HN - 1);
@@ -87,6 +92,46 @@ impl Map {
     pub fn houses_near(&self, p: V2) -> impl Iterator<Item = &House> {
         let (x, y) = hcell(p);
         self.house_cells[y * HN + x].iter().map(move |i| &self.houses[*i as usize])
+    }
+
+    /// Places for regiments in a ring outside the houses, side by side from the start of the longest open stretch.
+    fn find_camps(&self, town: V2) -> Vec<(V2, V2)> {
+        const TURN: [(f32, f32); 4] = [(1.0, 0.0), (0.9239, 0.3827), (0.7071, 0.7071), (0.3827, 0.9239)];
+        let out = |i: usize| {
+            let (x, y) = TURN[i % 4];
+            (0..i / 4).fold(v2(x, y), |d, _| d.right())
+        };
+        // A regiment is about 26 m wide and 6 m deep.
+        let fits = |i: usize, far: f32, roads: bool, woods: bool| {
+            let (d, at) = (out(i), town + out(i) * far);
+            self.sites.iter().all(|s| s.pos.dist(at) > 24.0)
+                && self.towns.iter().all(|t| t.dist(at) > CAMP_R - 1.0)
+                && [-12.0f32, -6.0, 0.0, 6.0, 12.0].iter().all(|x| {
+                    [-3.0f32, 3.0].iter().all(|y| {
+                        let p = at + d.right() * *x + d * *y;
+                        self.walkable(p) && (woods || self.forest[cell_of(p)] < 60) && (roads || !self.road[cell_of(p)])
+                    })
+                })
+        };
+        let open: Vec<bool> = (0..16).map(|i| fits(i, CAMP_R, false, false)).collect();
+        let run = |s: usize| (0..16).take_while(|k| open[(s + k) % 16]).count();
+        let first = (0..16).fold(0, |a, b| if run(b) > run(a) { b } else { a });
+        // Then a second row. Towns short of open ground fell trees for camps, and at worst camp across a road.
+        let mut all: Vec<(V2, V2)> = vec![];
+        let (near, second) = (CAMP_R, CAMP_R + 15.0);
+        let tries = [(near, false, false), (second, false, false), (near, false, true), (second, false, true), (near, true, true), (second, true, true)];
+        for (far, roads, woods) in tries {
+            if all.len() >= 6 {
+                break;
+            }
+            for i in (0..16).map(|k| (first + k) % 16) {
+                let at = town + out(i) * far;
+                if fits(i, far, roads, woods) && all.iter().all(|c| c.0.dist(at) > 14.5) {
+                    all.push((at, out(i)));
+                }
+            }
+        }
+        all
     }
 
     pub fn nearest_open(&self, c: usize) -> Option<usize> {
@@ -246,6 +291,7 @@ impl Map {
             capitals: vec![],
             houses: vec![],
             yards: vec![],
+            camps: vec![],
             house_cells: vec![vec![]; HN * HN],
         };
         m.update_blocked();
@@ -475,6 +521,17 @@ impl Map {
                 m.houses.push(House { pos: p, r, face: (tp - p).norm_or(v2(0.0, 1.0)), style: (i % 4) as u8 });
             }
         }
+        for t in 0..np {
+            let camps = m.find_camps(m.towns[t]);
+            for (at, dir) in &camps {
+                for x in -3..=3 {
+                    for y in -1..=1 {
+                        m.forest[cell_of(*at + dir.right() * (x as f32 * 4.5) + *dir * (y as f32 * 5.0))] = 0;
+                    }
+                }
+            }
+            m.camps.push(camps);
+        }
         for (i, h) in m.houses.iter().enumerate() {
             let (a, b) = (hcell(h.pos - v2(7.0, 7.0)), hcell(h.pos + v2(7.0, 7.0)));
             for y in a.1..=b.1 {
@@ -485,13 +542,16 @@ impl Map {
         }
 
         // Nations: capitals far apart, then territory grown one province at a time.
-        let mut caps = vec![rng.below(np) as u8];
+        // A capital needs room for its army, so towns with few camps count as much closer.
+        let roomy = |p: usize| m.camps[p].len() >= 4;
+        let any = rng.below(np);
+        let mut caps = vec![(0..np).map(|k| (any + k) % np).find(|p| roomy(*p)).unwrap_or(any) as u8];
         while caps.len() < nations {
             let far = (0..np)
                 .filter(|p| m.neighbors[*p].len() > 1)
                 .map(|p| {
                     let d = caps.iter().map(|c| m.towns[*c as usize].dist(m.towns[p])).fold(f32::MAX, f32::min);
-                    (d, p)
+                    (if roomy(p) { d } else { d * 0.4 }, p)
                 })
                 .fold((-1.0f32, 0), |a, b| if b.0 > a.0 { b } else { a });
             caps.push(far.1 as u8);

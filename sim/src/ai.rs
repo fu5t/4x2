@@ -1,4 +1,5 @@
 //! Computer players. They use the same orders as people.
+use crate::map::TOWN_R;
 use crate::math::*;
 use crate::state::*;
 
@@ -197,14 +198,29 @@ impl Sim {
                 near(&|p| self.at_war(n, self.provs[p].controller)).unwrap_or(cap)
             }
         };
-        let to = self.provs[goal].pos;
         // March together: gather first when strung out.
         let spread = free.iter().map(|r| self.regs[*r as usize].pos.dist(mid)).fold(0.0, f32::max);
-        let to = if spread > 160.0 && !foes.is_empty() && mid.dist(to) > 200.0 {
-            self.nearest_town(mid, n).unwrap_or(to)
-        } else {
-            to
-        };
+        let mut goal = goal;
+        if spread > 160.0 && !foes.is_empty() && mid.dist(self.provs[goal].pos) > 200.0 {
+            goal = near(&|p| self.provs[p].controller == n).unwrap_or(goal);
+        }
+        let to = self.provs[goal].pos;
+        if self.provs[goal].controller == n {
+            // In its own land the army camps round the town, out of the way of houses and wagons.
+            for r in free {
+                let g = &self.regs[r as usize];
+                let end = g.path.last().copied().unwrap_or(g.pos).dist(to);
+                if end > 50.0 && end < TOWN_R {
+                    continue;
+                }
+                if let Some((at, dir)) = self.free_camp(goal, r) {
+                    self.apply(n, Cmd::Move { regs: vec![r], to: at, dir });
+                } else if end >= TOWN_R {
+                    self.apply(n, Cmd::Move { regs: vec![r], to, dir: v2(0.0, 1.0) });
+                }
+            }
+            return;
+        }
         let busy = |r: &u16| {
             let g = &self.regs[*r as usize];
             let end = g.path.last().copied().unwrap_or(g.pos);
