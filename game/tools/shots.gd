@@ -54,12 +54,7 @@ func speed() -> void:
 	var home: Vector3 = main.towns[main.nations[0].capital].pos
 	for v in [["speed_ground", home, 26.0], ["speed_town", home, 120.0], ["speed_realm", home, 420.0], ["speed_map", Vector3(1024, 0, 1024), 1700.0]]:
 		await _view(v[0], v[1], v[2])
-		var t := Time.get_ticks_msec()
-		var n := 0
-		while Time.get_ticks_msec() - t < 3000:
-			await _wait(1)
-			n += 1
-		print("%s: %d frames per second" % [v[0], n / 3])
+		await _rate(v[0])
 
 
 ## March on the nearest foreign capital, and watch the first fight anywhere.
@@ -144,6 +139,7 @@ func clash() -> void:
 		if hot.size() > 0:
 			at = hot[i % hot.size()].pos
 		await _view("clash%d" % i, at, d[1])
+		await _rate("clash%d" % i)
 		i += 1
 
 
@@ -202,6 +198,15 @@ func _view(name: String, at: Vector3, distance: float) -> void:
 		Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),
 		Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
 		Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, main.status.bodies, main.status.cost])
+
+
+func _rate(name: String) -> void:
+	var t := Time.get_ticks_msec()
+	var n := 0
+	while Time.get_ticks_msec() - t < 2000:
+		await _wait(1)
+		n += 1
+	print("%s: %d frames per second" % [name, n / 2])
 
 
 func _wait(n: int) -> void:
