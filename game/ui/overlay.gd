@@ -48,7 +48,12 @@ func _draw() -> void:
 	var cam: Camera3D = main.cam
 	var view := Rect2(Vector2.ZERO, size).grow(60)
 	var far: float = cam.height_blend()
-	_names(cam, view, far)
+	var piles := _piles(cam, view)
+	# Names move aside for unit counters and for each other.
+	var taken: Array[Rect2] = []
+	for q in piles:
+		taken.append(Rect2(q.at - Vector2(31, 34), Vector2(62, 38)))
+	_names(cam, view, far, taken)
 
 	for r in main.chosen:
 		var x: Dictionary = main.reg(r)
@@ -57,7 +62,7 @@ func _draw() -> void:
 		_ring(x.pos, 9.0, Color(1, 0.95, 0.6, 0.9))
 		if x.moving:
 			_ring(x.goal, 4.0, Color(0.6, 1, 0.6, 0.7), 1.5)
-	_counters(cam, view)
+	_counters(piles)
 
 	var now := Time.get_ticks_msec()
 	_pings = _pings.filter(func(p): return now - p[2] < 700)
@@ -76,7 +81,19 @@ func _draw() -> void:
 		draw_rect(box, Color(1, 0.95, 0.6, 0.8), false, 1.5)
 
 
-func _names(cam: Camera3D, view: Rect2, far: float) -> void:
+## The nearest free place for a name around `p`, or `p` itself when there is none. Marks it as taken.
+func _free(p: Vector2, s: String, px: int, taken: Array[Rect2]) -> Vector2:
+	var w := get_theme_default_font().get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, px)
+	var step := px * 0.7 + 5.0
+	for dy in [0, -1, 1, -2, 2, -3, 3, -4, 4, -5, 5]:
+		var r := Rect2(p.x - w.x * 0.5, p.y + dy * step - px, w.x, px * 1.25)
+		if not taken.any(func(t): return t.intersects(r)):
+			taken.append(r)
+			return p + Vector2(0, dy * step)
+	return p
+
+
+func _names(cam: Camera3D, view: Rect2, far: float, taken: Array[Rect2]) -> void:
 	if far > 0.55:
 		var spots := {}
 		for t in main.towns:
@@ -85,7 +102,9 @@ func _names(cam: Camera3D, view: Rect2, far: float) -> void:
 		for n in spots:
 			var p := cam.unproject_position(spots[n][0] / spots[n][1])
 			var px := int(clampf(15.0 + spots[n][1] * 1.6, 16, 34))
-			_text(p, main.nations[n].name.to_upper(), px, Color(1, 1, 1, (far - 0.55) * 2.2), Color(0, 0, 0, (far - 0.55) * 1.4))
+			var s: String = main.nations[n].name.to_upper()
+			p = _free(p, s, px, taken)
+			_text(p, s, px, Color(1, 1, 1, (far - 0.55) * 2.2), Color(0, 0, 0, (far - 0.55) * 1.4))
 	for t in main.towns:
 		if cam.is_position_behind(t.pos):
 			continue
@@ -96,7 +115,10 @@ func _names(cam: Camera3D, view: Rect2, far: float) -> void:
 		if d < 900.0 or t.capital:
 			var fade := clampf((1500.0 - d) / 500.0, 0.0, 1.0) * (1.0 - far * 0.35)
 			if fade > 0.05:
-				_text(p, ("★ " if t.capital else "") + t.name, 17 if t.capital else 14, Color(1, 0.98, 0.9, fade), Color(0, 0, 0, fade * 0.7))
+				var s: String = ("★ " if t.capital else "") + t.name
+				var px := 17 if t.capital else 14
+				p = _free(p, s, px, taken)
+				_text(p, s, px, Color(1, 0.98, 0.9, fade), Color(0, 0, 0, fade * 0.7))
 				if t.hungry and t.controller == main.me:
 					_text(p + Vector2(0, 15), "hungry", 11, Color(1, 0.6, 0.4, fade))
 		if t.capture > 0.0:
@@ -106,8 +128,7 @@ func _names(cam: Camera3D, view: Rect2, far: float) -> void:
 			draw_rect(Rect2(p.x - w / 2, p.y + 6, w * t.capture / 100.0, 6), c)
 
 
-func _counters(cam: Camera3D, view: Rect2) -> void:
-	var f := get_theme_default_font()
+func _piles(cam: Camera3D, view: Rect2) -> Array:
 	# At map height the units of one nation that stand together share one counter.
 	var piles := {}
 	var merge: bool = cam.reach > 420.0
@@ -135,7 +156,12 @@ func _counters(cam: Camera3D, view: Rect2) -> void:
 				"morale": x.morale, "rout": x.routing, "fight": x.fighting, "supply": x.supply}
 	var order: Array = piles.values()
 	order.sort_custom(func(a, b): return int(a.nation == main.me) < int(b.nation == main.me))
-	for q in order:
+	return order
+
+
+func _counters(piles: Array) -> void:
+	var f := get_theme_default_font()
+	for q in piles:
 		var picked: bool = q.ids.any(func(i): return i in main.chosen)
 		var c: Color = main.nations[q.nation].color
 		var tag := Rect2(q.at - Vector2(27, 20), Vector2(54, 18))

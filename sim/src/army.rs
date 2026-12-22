@@ -191,7 +191,16 @@ impl Sim {
             let (n, pos, dir, kind) = (r.members.len(), r.pos, r.dir, r.kind);
             for k in 0..n {
                 let m = self.regs[i].members[k] as usize;
-                self.bodies[m].goal = pos + Self::slot(kind, k, n, dir);
+                let mut goal = pos + Self::slot(kind, k, n, dir);
+                // Nobody is posted inside a building: he stands at its wall instead.
+                let room = kind.stats().radius + 0.3;
+                let post = goal;
+                self.each_solid(&map, post, |at, r| {
+                    if goal.dist(at) < r + room {
+                        goal = at + (goal - at).norm_or(dir) * (r + room);
+                    }
+                });
+                self.bodies[m].goal = goal;
             }
         }
     }
@@ -248,7 +257,8 @@ impl Sim {
                 }
                 if !seen.is_empty() {
                     let on = seen[self.rng.below(seen.len())];
-                    self.launch(&map, pos, map.h(pos) + 9.0, on, 20.0, own);
+                    let top = map.yards[p][0];
+                    self.launch(&map, top, map.h(top) + 9.0, on, 20.0, own);
                 }
             }
         }

@@ -278,6 +278,7 @@ impl GameWorld {
         for c in 0..sim::map::N * sim::map::N {
             let f = m.forest[c] as f32 / 255.0;
             let lone = f == 0.0 && !m.blocked[c] && !m.road[c] && hashf(c as u32, 1, 7) < 0.012;
+            let yards = m.yards.get(m.prov[c] as usize).copied().unwrap_or_default();
             let n = if lone { 1 } else { (f * 2.6 + hashf(c as u32, 2, 7)) as u32 };
             if f == 0.0 && !lone {
                 continue;
@@ -286,7 +287,7 @@ impl GameWorld {
                 let h = |k| hashf(c as u32, i * 8 + k, 91);
                 let p = sim::map::center(c) + v2(h(1) - 0.5, h(2) - 0.5) * 8.0;
                 let y = m.h(p);
-                if y < 1.2 || m.houses_near(p).any(|h| h.pos.dist(p) < 6.0) {
+                if y < 1.2 || m.houses_near(p).any(|h| h.pos.dist(p) < 6.0) || yards.iter().any(|q| q.dist(p) < 7.0) {
                     continue;
                 }
                 let pine = (h(3) + y / 60.0 > 0.75) as usize;
@@ -441,8 +442,8 @@ impl GameWorld {
                 pr[Prop::Heap as usize].put(ground(p), v2(0.6, 0.8), one * k, [g[0], g[1], g[2], 1.0]);
             }
         };
-        for p in &s.provs {
-            if !sees(ground(p.pos), true) && !sees(ground(p.pos + v2(47.0, 6.0)), true) && !sees(ground(p.pos + v2(-47.0, 9.0)), true) {
+        for (p, yard) in s.provs.iter().zip(&m.yards) {
+            if !sees(ground(p.pos), true) && !yard.iter().any(|q| sees(ground(*q), true)) {
                 continue;
             }
             let c = Self::color(s, p.controller);
@@ -453,14 +454,13 @@ impl GameWorld {
             pr[Prop::Well as usize].put(ground(p.pos + v2(2.5, -2.5)), v2(0.0, 1.0), one, c);
             // Public buildings stand at the rim of the town, beyond the houses.
             let spots = [
-                (p.tower, Prop::Tower, v2(-9.0, -11.0)),
-                (p.barracks, Prop::Barracks, v2(47.0, 6.0)),
-                (p.smithy, Prop::Smithy, v2(-47.0, 9.0)),
-                (p.market, Prop::Market, v2(10.0, 4.0)),
+                (p.tower, Prop::Tower, yard[0]),
+                (p.barracks, Prop::Barracks, yard[1]),
+                (p.smithy, Prop::Smithy, yard[2]),
+                (p.market, Prop::Market, p.pos + v2(10.0, 4.0)),
             ];
-            for (lvl, k, at) in spots {
+            for (lvl, k, q) in spots {
                 if lvl > 0 {
-                    let q = p.pos + at;
                     let f = (p.pos - q).norm_or(v2(0.0, 1.0));
                     let k2 = one * (0.85 + lvl as f32 * 0.15);
                     pr[k as usize].put(ground(q), f, k2, c);

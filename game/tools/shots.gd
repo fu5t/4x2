@@ -143,7 +143,13 @@ func _until(day: int) -> void:
 func _view(name: String, at: Vector3, distance: float) -> void:
 	main.cam.jump(at, distance)
 	main.cam.snap()
-	await _wait(3)
+	# The slowest of the next frames shows whether jumping the view makes the game stutter.
+	var worst := 0
+	for i in 12:
+		var t := Time.get_ticks_usec()
+		await _wait(1)
+		worst = maxi(worst, Time.get_ticks_usec() - t)
+	print("%s: slowest frame after the jump %.1f ms" % [name, worst / 1000.0])
 	await _shot(name)
 	print("%s: %d triangles, %d draw calls, script and update %.1f ms, bodies %d, sim %.1f ms" % [name,
 		Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),
@@ -160,4 +166,6 @@ func _shot(name: String) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	await RenderingServer.frame_post_draw
+	var t := Time.get_ticks_usec()
 	get_viewport().get_texture().get_image().save_png("user://shots/%s.png" % name)
+	print("%s: saving the picture took %.1f ms" % [name, (Time.get_ticks_usec() - t) / 1000.0])

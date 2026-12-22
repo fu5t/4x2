@@ -82,14 +82,16 @@ impl Sim {
         let nat = (0..nations as usize)
             .map(|i| {
                 let (ra, ha) = (22 + rng.below(35) as u16, 3 + rng.below(20) as u16);
+                let ruler = realm::person(&mut rng, ra, "");
+                let heir = realm::person(&mut rng, ha, &ruler.name);
                 Nation {
                     name: NATION_NAMES[i].0.into(),
                     color: NATION_NAMES[i].1,
                     alive: true,
                     human: None,
                     capital: map.capitals[i],
-                    ruler: realm::person(&mut rng, ra),
-                    heir: realm::person(&mut rng, ha),
+                    ruler,
+                    heir,
                     house: HOUSES[i].into(),
                     stability: 65.0,
                     tax: 1,

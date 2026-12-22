@@ -157,6 +157,20 @@ impl Sim {
         }
     }
 
+    /// Every building near `p` as a circle that nobody can enter.
+    pub fn each_solid(&self, map: &Map, p: V2, mut f: impl FnMut(V2, f32)) {
+        for h in map.houses_near(p) {
+            f(h.pos, h.r);
+        }
+        let t = map.prov[crate::map::cell_of(p)] as usize;
+        let Some(pr) = self.provs.get(t).filter(|pr| pr.pos.dist(p) < 70.0) else { return };
+        for (k, lvl) in [pr.tower, pr.barracks, pr.smithy].into_iter().enumerate() {
+            if lvl > 0 {
+                f(map.yards[t][k], crate::map::YARD_R[k] * (0.85 + lvl as f32 * 0.15));
+            }
+        }
+    }
+
     fn credit_kill(&mut self, by: u32, on: u32) {
         let (a, b) = (&self.bodies[by as usize], &self.bodies[on as usize]);
         if !b.kind.is_soldier() || !a.kind.is_soldier() {
@@ -306,18 +320,18 @@ impl Sim {
         let vel = vel.clamp_len(12.0);
         let mut pos = b.pos + vel * DT + shove;
         let mut vel = vel;
-        for h in map.houses_near(pos) {
-            let d = pos - h.pos;
-            let rr = h.r + st.radius;
+        self.each_solid(map, pos, |at, r| {
+            let d = pos - at;
+            let rr = r + st.radius;
             if d.len2() < rr * rr {
                 let n = d.norm_or(v2(1.0, 0.0));
-                pos = h.pos + n * rr;
+                pos = at + n * rr;
                 // Slide round the wall instead of stopping against it.
                 let t = n.right();
                 let side = if t.dot(dir) >= 0.0 { t } else { -t };
                 vel = side * (vel.dot(side).max(max * 0.7));
             }
-        }
+        });
         if !map.walkable(pos) && map.walkable(b.pos) {
             let (x, y) = (v2(pos.x, b.pos.y), v2(b.pos.x, pos.y));
             pos = if map.walkable(x) {

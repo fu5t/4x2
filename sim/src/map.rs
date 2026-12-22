@@ -42,6 +42,8 @@ pub struct Map {
     pub nation_of: Vec<u8>,
     pub capitals: Vec<u8>,
     pub houses: Vec<House>,
+    /// Ground kept free in each town for its tower, barracks and smithy, in that order.
+    pub yards: Vec<[V2; 3]>,
     house_cells: Vec<Vec<u16>>, // 16 m cells
 }
 
@@ -52,6 +54,8 @@ pub fn cell_of(p: V2) -> usize {
 pub fn center(c: usize) -> V2 {
     v2(((c % N) as f32 + 0.5) * CELL, ((c / N) as f32 + 0.5) * CELL)
 }
+/// Size of the tower, barracks and smithy at level 1.
+pub const YARD_R: [f32; 3] = [2.4, 4.0, 3.4];
 const HN: usize = 128;
 fn hcell(p: V2) -> (usize, usize) {
     let c = |v: f32| ((v / 16.0).max(0.0) as usize).min(HN - 1);
@@ -241,6 +245,7 @@ impl Map {
             nation_of: vec![],
             capitals: vec![],
             houses: vec![],
+            yards: vec![],
             house_cells: vec![vec![]; HN * HN],
         };
         m.update_blocked();
@@ -429,11 +434,32 @@ impl Map {
         }
 
         // Houses: solid circles that bodies must walk around.
+        let clear = |m: &Map, p: V2, r: f32| {
+            [v2(0.0, 0.0), v2(r, 0.0), v2(-r, 0.0), v2(0.0, r), v2(0.0, -r)]
+                .iter()
+                .all(|o| m.walkable(p + *o) && !m.road[cell_of(p + *o)])
+        };
         for t in 0..np {
             let tp = m.towns[t];
             let mut here: Vec<(V2, f32)> = vec![];
+            // Public buildings choose first: the tower by the square, the others beyond the houses.
+            let mut yard = [v2(-9.0, -11.0), v2(47.0, 6.0), v2(-47.0, 9.0)];
+            for (k, at) in yard.iter_mut().enumerate() {
+                let r = YARD_R[k];
+                let (out, side) = (at.norm_or(v2(1.0, 0.0)), at.norm_or(v2(1.0, 0.0)).right());
+                let far = at.len();
+                let spot = [0.0f32, 0.4, -0.4, 1.0, -1.0, 2.5, -2.5]
+                    .iter()
+                    .flat_map(|s| [out + side * *s, side * *s - out])
+                    .flat_map(|d| [1.0, 1.15].map(|f| tp + d.norm_or(out) * (far * f)))
+                    .find(|p| clear(&m, *p, r) && here.iter().all(|(q, qr)| q.dist(*p) > r + qr + 2.4));
+                *at = spot.unwrap_or(tp + *at);
+                here.push((*at, r));
+            }
+            m.yards.push(yard);
+            let public = here.len();
             for i in 0..260 {
-                if here.len() >= 20 {
+                if here.len() >= 20 + public {
                     break;
                 }
                 let p = tp + rng.disc() * 42.0;

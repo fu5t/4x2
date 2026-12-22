@@ -94,20 +94,48 @@ fn nobody_can_order_foreign_troops() {
 
 #[test]
 fn spears_beat_a_cavalry_charge_head_on() {
-    let mut s = Sim::new(1, 2);
-    s.nations.iter_mut().for_each(|n| n.human = Some("x".into()));
-    s.declare_war(0, 1);
-    let r0 = s.regs.len();
-    let at = s.provs.iter().map(|p| p.pos).find(|p| p.dist(s.provs[s.nations[0].capital as usize].pos) > 400.0).unwrap();
-    s.muster_at(0, Kind::Spear, at, 1.0, 3);
-    s.muster_at(0, Kind::Spear, at, 1.0, 4);
-    let c0 = s.regs.len();
-    s.muster_at(1, Kind::Cavalry, at, -1.0, 3);
-    s.muster_at(1, Kind::Cavalry, at, -1.0, 4);
-    s.step(&[(1, Cmd::Attack { regs: vec![c0 as u16, c0 as u16 + 1], target: r0 as u16 })]);
-    run(&mut s, 400);
-    let men = |r: usize| s.regs[r].members.len();
-    let (spears, horse) = (men(r0) + men(r0 + 1), men(c0) + men(c0 + 1));
-    assert!(horse < 40, "horse left {horse}");
-    assert!(spears > 60, "spears left {spears}");
+    // Several worlds, because the houses around one fight can decide it.
+    let (mut spears, mut horse) = (0, 0);
+    for seed in 1..=5 {
+        let mut s = Sim::new(seed, 2);
+        s.nations.iter_mut().for_each(|n| n.human = Some("x".into()));
+        s.declare_war(0, 1);
+        let r0 = s.regs.len();
+        let home = s.provs[s.nations[0].capital as usize].pos;
+        let at = s.provs.iter().map(|p| p.pos).find(|p| p.dist(home) > 400.0).unwrap();
+        s.muster_at(0, Kind::Spear, at, 1.0, 3);
+        s.muster_at(0, Kind::Spear, at, 1.0, 4);
+        let c0 = s.regs.len();
+        s.muster_at(1, Kind::Cavalry, at, -1.0, 3);
+        s.muster_at(1, Kind::Cavalry, at, -1.0, 4);
+        s.step(&[(1, Cmd::Attack { regs: vec![c0 as u16, c0 as u16 + 1], target: r0 as u16 })]);
+        run(&mut s, 400);
+        let men = |r: usize| s.regs[r].members.len();
+        spears += men(r0) + men(r0 + 1);
+        horse += men(c0) + men(c0 + 1);
+    }
+    assert!(horse < 200, "horse left {horse}");
+    assert!(spears > 300, "spears left {spears}");
+}
+
+/// Men and wagons walk round every building, and nobody is posted inside one.
+#[test]
+fn nobody_stands_inside_a_building() {
+    for seed in [1, 7] {
+        let mut s = Sim::new(seed, 8);
+        run(&mut s, 400);
+        let map = s.map();
+        for b in s.bodies.iter().filter(|b| b.alive) {
+            s.each_solid(&map, b.pos, |at, r| assert!(b.pos.dist(at) > r - 0.5, "{:?} at {:?}", b.kind, b.pos));
+        }
+    }
+}
+
+#[test]
+fn ruler_and_heir_have_different_names() {
+    for seed in 1..12 {
+        for n in &Sim::new(seed, 8).nations {
+            assert_ne!(n.ruler.name, n.heir.name);
+        }
+    }
 }

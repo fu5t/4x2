@@ -11,7 +11,7 @@ use std::net::TcpStream;
 
 pub const PORT: u16 = 4420;
 /// Bump on any change to the simulation or the messages: versions must match exactly to stay in step.
-pub const PROTOCOL: u32 = 2;
+pub const PROTOCOL: u32 = 3;
 /// Ticks between checksums, which also tell the server how far each player has got.
 pub const REPORT: u32 = 10;
 pub const MAX_FRAME: usize = 64 << 20;

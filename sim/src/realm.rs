@@ -18,9 +18,12 @@ const TRAITS: [Trait; 8] = [
     Trait::Content,
 ];
 
-pub fn person(rng: &mut Rng, age: u16) -> Person {
+/// A new person who does not share the name `not`.
+pub fn person(rng: &mut Rng, age: u16, not: &str) -> Person {
+    let i = rng.below(FIRST.len());
+    let i = if FIRST[i] == not { (i + 1) % FIRST.len() } else { i };
     Person {
-        name: FIRST[rng.below(FIRST.len())].into(),
+        name: FIRST[i].into(),
         age,
         martial: rng.below(11) as u8,
         steward: rng.below(11) as u8,
@@ -269,7 +272,7 @@ impl Sim {
         let risk = ((age - 35.0).max(0.0) / 60.0) * ((age - 35.0).max(0.0) / 60.0) * 0.6 + 0.004;
         if self.rng.f() < risk {
             let age = self.rng.below(12) as u16;
-            let child = person(&mut self.rng, age);
+            let child = person(&mut self.rng, age, &self.nations[i].heir.name);
             let nat = &mut self.nations[i];
             let old = std::mem::replace(&mut nat.ruler, std::mem::replace(&mut nat.heir, child));
             let hit = if nat.ruler.age < 16 { 25.0 } else { 10.0 };

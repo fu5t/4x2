@@ -26,6 +26,8 @@ var _view := "" ## What the side panel shows: "", province, nation, pick.
 var _view_id := -1
 var _last := ""
 var _log: RichTextLabel
+var _log_box: PanelContainer
+var _log_left := 0.0 ## Seconds until the messages fade out.
 var _log_pos: Array = []
 var _chat: LineEdit
 var _army: PanelContainer
@@ -52,6 +54,7 @@ func build() -> void:
 		b.set_meta("speed", s[1])
 		_speeds.append(b)
 	_button(bar, "Nations", func(): _show("nations", 0))
+	_button(bar, "Messages", func(): _log_left = 0.0 if _log_left > 1.0 else 30.0)
 	_button(bar, "Menu", toggle_menu)
 
 	_panel = _box(self, PRESET_TOP_LEFT)
@@ -74,15 +77,16 @@ func build() -> void:
 	add_child(low)
 	_offers = VBoxContainer.new()
 	low.add_child(_offers)
+	_log_box = PanelContainer.new()
+	_log_box.visible = false
+	low.add_child(_log_box)
 	_log = RichTextLabel.new()
 	_log.bbcode_enabled = true
 	_log.scroll_following = true
-	_log.custom_minimum_size = Vector2(400, 190)
+	_log.custom_minimum_size = Vector2(400, 24)
 	_log.add_theme_font_size_override("normal_font_size", 14)
-	_log.add_theme_constant_override("outline_size", 5)
-	_log.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
 	_log.meta_clicked.connect(func(m): main.cam.jump(_log_pos[int(m)], 170.0))
-	low.add_child(_log)
+	_log_box.add_child(_log)
 	_chat = LineEdit.new()
 	_chat.placeholder_text = "Message to all players"
 	_chat.visible = false
@@ -172,12 +176,23 @@ func open_chat() -> void:
 
 # ---- Log ----
 
+func _process(dt: float) -> void:
+	# Messages stay while the mouse is on them, then fade so that they do not cover the world.
+	var held := _log_box.visible and _log_box.get_global_rect().has_point(get_global_mouse_position())
+	_log_left = maxf(_log_left - dt, 2.0 if held else 0.0)
+	_log_box.modulate.a = clampf(_log_left, 0.0, 1.0)
+	_log_box.visible = _log_left > 0.0
+	if _log_box.visible:
+		_log.custom_minimum_size.y = clampf(_log.get_content_height(), 24, 190)
+
+
 func log_line(text: String, big := false, pos: Variant = null) -> void:
 	var t := text.replace("[", "[lb]")
 	if pos != null:
 		_log_pos.append(pos)
 		t = "[url=%d]%s[/url]" % [_log_pos.size() - 1, t]
 	_log.append_text(("[color=#ffe9a8]%s[/color]\n" if big else "[color=#d5d8dc]%s[/color]\n") % t)
+	_log_left = maxf(_log_left, 16.0 if big else 10.0)
 	if _log.get_paragraph_count() > 160:
 		_log.remove_paragraph(0)
 
