@@ -110,3 +110,15 @@ fn wrong_version_and_noise_are_refused() {
     write_all(&mut raw, &[255; 64]).unwrap();
     assert!(read_msg::<ToClient>(&mut raw, 1024).is_err());
 }
+
+#[test]
+fn a_loaded_game_frees_the_nations_of_its_save() {
+    let mut s = sim::Sim::new(11, 6);
+    s.nations[0].human = Some("Ann".into());
+    let srv = Server::start(0, Start::Load(s.save()), 0).unwrap();
+    let a = Client::connect(&format!("127.0.0.1:{}", srv.port), "Ann").unwrap();
+    let human = |a: &Client| a.shared.lock().unwrap().world.as_ref().map(|w| w.nations[0].human.clone());
+    wait("nation freed", 20, || human(&a) == Some(None));
+    a.send(&ToServer::Claim(Some(0)));
+    wait("claimed again", 20, || human(&a) == Some(Some("Ann".into())));
+}

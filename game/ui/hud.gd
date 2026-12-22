@@ -25,6 +25,7 @@ var _body: VBoxContainer
 var _view := "" ## What the side panel shows: "", province, nation, pick.
 var _view_id := -1
 var _last := ""
+var _rows := {} ## Nation number to its button in the list of nations.
 var _log: RichTextLabel
 var _log_box: PanelContainer
 var _log_left := 0.0 ## Seconds until the messages fade out.
@@ -44,7 +45,11 @@ func build() -> void:
 	var bar := HBoxContainer.new()
 	bar.add_theme_constant_override("separation", 14)
 	_top.add_child(bar)
-	_realm = _button(bar, "", func(): show_nation(main.me))
+	_realm = _button(bar, "", func():
+		if main.me >= 0:
+			show_nation(main.me)
+		else:
+			_show("pick", 0))
 	_stats = _label(bar, "")
 	_stats.size_flags_horizontal = SIZE_EXPAND_FILL
 	_date = _label(bar, "")
@@ -53,7 +58,7 @@ func build() -> void:
 		b.toggle_mode = true
 		b.set_meta("speed", s[1])
 		_speeds.append(b)
-	_button(bar, "Nations", func(): _show("nations", 0))
+	_button(bar, "Nations", func(): _show("nations" if main.me >= 0 else "pick", 0))
 	_button(bar, "Messages", func(): _log_left = 0.0 if _log_left > 1.0 else 30.0)
 	_button(bar, "Menu", toggle_menu)
 
@@ -281,7 +286,18 @@ func _fill() -> void:
 		"province": data = main.world.province(_view_id)
 		"nation": data = main.nations[_view_id]
 		_: data = main.nations
-	var key := _view + _coarse(data)
+	var key := _view
+	if _view == "nations" or _view == "pick":
+		# The numbers change all the time while the game runs, so they are written into the
+		# same buttons: a button that is rebuilt under the mouse loses the click.
+		key += str(data.map(func(n): return [n.alive, n.human]))
+		if key == _last:
+			for n in data:
+				if _rows.has(n.id):
+					_rows[n.id].text = _nation_line(n)
+			return
+	else:
+		key += _coarse(data)
 	if key == _last:
 		return
 	_last = key
@@ -405,6 +421,7 @@ func _fill_nations() -> void:
 	_title(_body, "Choose your nation" if _view == "pick" else "Nations")
 	if _view == "pick":
 		_wrap("Click a nation. Anyone who joins later can take any nation that the computer plays.")
+	_rows.clear()
 	for n in main.nations:
 		if not n.alive:
 			continue
@@ -414,13 +431,7 @@ func _fill_nations() -> void:
 		c.color = n.color
 		c.custom_minimum_size = Vector2(16, 0)
 		row.add_child(c)
-		var tag := ""
-		if n.get("war", false):
-			tag = "  WAR"
-		elif n.get("ally", false):
-			tag = "  ally"
-		var who: String = "  (%s)" % n.human if n.human != "" else ""
-		var b := _button(row, "%s: %d provinces, %d men%s%s" % [n.name, n.provinces, n.men, tag, who], func():
+		var b := _button(row, _nation_line(n), func():
 			if _view == "pick":
 				main.world.claim(n.id)
 			else:
@@ -428,6 +439,17 @@ func _fill_nations() -> void:
 		b.size_flags_horizontal = SIZE_EXPAND_FILL
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.disabled = _view == "pick" and n.human != ""
+		_rows[n.id] = b
+
+
+func _nation_line(n: Dictionary) -> String:
+	var tag := ""
+	if n.get("war", false):
+		tag = "  WAR"
+	elif n.get("ally", false):
+		tag = "  ally"
+	var who: String = "  (%s)" % n.human if n.human != "" else ""
+	return "%s: %d provinces, %d men%s%s" % [n.name, n.provinces, n.men, tag, who]
 
 
 # ---- Offers and army bar ----
