@@ -28,8 +28,12 @@ void vertex() {
 		float near = max(min(reach, 40.0) * 0.48, 7.0);
 		hidden = max((1.0 - smoothstep(4.0, 6.5, off)) * apart, 1.0 - smoothstep(near, near + 2.5, distance(mid, eye)));
 	}
-	// A trace of a building tells that it is there. Trees go completely, or their dots would lie over the view.
-	hidden = INSTANCE_CUSTOM.a < 1.5 ? hidden * 0.85 : smoothstep(0.35, 0.60, hidden);
+	// A trace of a building tells that it is there. A tree ducks into the ground instead: dots over the view look dirty.
+	if (INSTANCE_CUSTOM.a > 1.5) {
+		VERTEX *= 1.0 - smoothstep(0.1, 0.5, hidden);
+		hidden = 0.0;
+	}
+	hidden *= 0.85;
 	paint = mix(COLOR.rgb, INSTANCE_CUSTOM.rgb, COLOR.a);
 	if (INSTANCE_CUSTOM.a > 2.5) {
 		float y = VERTEX.y * 3.0;
